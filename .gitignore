@@ -1,0 +1,45 @@
+# Dependencies and generated build output
+/node_modules/
+/.next/
+/.next*/
+/out/
+/build/
+/coverage/
+*.tsbuildinfo
+next-env.d.ts
+
+# Local runtimes, databases, and user data
+/.bun-runtime/
+/db/
+/gallery/
+/test-gallery/
+/upload/
+/chat-history/
+/agent-ctx/
+/notes/
+
+# Local configuration and credentials
+.env
+.env.*
+!.env.example
+.z-ai-config
+local-*
+
+# Machine-specific launchers and local operating notes
+/SVG Bakery - Запустить.lnk
+/SVG Bakery - Остановить.lnk
+/scripts/check-start-svg-bakery.ps1
+/scripts/start-svg-bakery.cmd
+/scripts/stop-svg-bakery.cmd
+/scripts/stop-svg-bakery.ps1
+/README.local.md
+/cactus-needle-language-audit.md
+
+# Logs and editor/OS noise
+*.log
+dev.log
+dev.out.log
+server.log
+.DS_Store
+Thumbs.db
+*.pem

@@ -1,0 +1,86 @@
+[
+  {
+    "id": "custom-needle-workspace-scan",
+    "name": "Снимок сцены и галереи",
+    "description": "Считывает состояние сцены, оценивает параметры и просматривает каталог галереи без изменений.",
+    "steps": [
+      {
+        "id": "state",
+        "title": "Read current scene",
+        "tool": "get_workspace_state",
+        "prompt": "Call get_workspace_state with no arguments."
+      },
+      {
+        "id": "metrics",
+        "title": "Estimate current output",
+        "tool": "estimate_animation_metrics",
+        "prompt": "Call estimate_animation_metrics using arguments configOverrides={} to estimate the active scene size and render load."
+      },
+      {
+        "id": "gallery",
+        "title": "List saved works",
+        "tool": "gallery_list",
+        "prompt": "List gallery items without changing anything."
+      }
+    ],
+    "builtin": false
+  },
+  {
+    "id": "custom-needle-bake-review",
+    "name": "Проверить и испечь без сохранения",
+    "description": "Читает параметры, проверяет ограничения и запекает SVG, не добавляя работу в галерею.",
+    "steps": [
+      {
+        "id": "state",
+        "title": "Read current scene",
+        "tool": "get_workspace_state",
+        "prompt": "Call get_workspace_state with no arguments."
+      },
+      {
+        "id": "metrics",
+        "title": "Estimate current output",
+        "tool": "estimate_animation_metrics",
+        "prompt": "Call estimate_animation_metrics using arguments configOverrides={} to estimate the active scene size and render load."
+      },
+      {
+        "id": "bake",
+        "title": "Bake current SVG",
+        "tool": "bake_svg",
+        "prompt": "Bake the configured scene as SVG and validate topology and the animation cycle. Do not save it to the gallery."
+      }
+    ],
+    "builtin": false
+  },
+  {
+    "id": "custom-needle-full-readonly",
+    "name": "Полный контрольный прогон",
+    "description": "Собирает состояние, оценивает результат, создаёт SVG и повторно читает галерею для контроля; запись в галерею не выполняется.",
+    "steps": [
+      {
+        "id": "state",
+        "title": "Read current scene",
+        "tool": "get_workspace_state",
+        "prompt": "Call get_workspace_state with no arguments."
+      },
+      {
+        "id": "metrics",
+        "title": "Estimate current output",
+        "tool": "estimate_animation_metrics",
+        "prompt": "Call estimate_animation_metrics using arguments configOverrides={} to estimate the active scene size and render load."
+      },
+      {
+        "id": "bake",
+        "title": "Bake current SVG",
+        "tool": "bake_svg",
+        "prompt": "Bake the configured scene as SVG and validate topology and the animation cycle. Do not save it to the gallery."
+      },
+      {
+        "id": "gallery",
+        "title": "Verify gallery listing",
+        "tool": "gallery_list",
+        "prompt": "List gallery items without changing anything."
+      }
+    ],
+    "builtin": false
+  }
+]

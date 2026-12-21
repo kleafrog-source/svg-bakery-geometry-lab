@@ -1,0 +1,82 @@
+{
+  "compilerOptions": {
+    "target": "ES2017",
+    "lib": [
+      "dom",
+      "dom.iterable",
+      "esnext"
+    ],
+    "allowJs": true,
+    "skipLibCheck": true,
+    "strict": true,
+    "noEmit": true,
+    "noImplicitAny": false,
+    "esModuleInterop": true,
+    "module": "esnext",
+    "moduleResolution": "bundler",
+    "resolveJsonModule": true,
+    "isolatedModules": true,
+    "jsx": "react-jsx",
+    "incremental": true,
+    "plugins": [
+      {
+        "name": "next"
+      }
+    ],
+    "paths": {
+      "@/*": [
+        "./src/*"
+      ]
+    }
+  },
+  "include": [
+    "next-env.d.ts",
+    "**/*.ts",
+    "**/*.tsx",
+    ".next/types/**/*.ts",
+    ".next/dev/types/**/*.ts",
+    ".next-bakery-workbench/types/**/*.ts",
+    ".next-bakery-workbench/dev/types/**/*.ts",
+    ".next-bakery-verify/types/**/*.ts",
+    ".next-bakery-verify/dev/types/**/*.ts",
+    ".next-bakery-verify2/types/**/*.ts",
+    ".next-bakery-verify2/dev/types/**/*.ts",
+    ".next-bakery-layout/types/**/*.ts",
+    ".next-bakery-layout/dev/types/**/*.ts",
+    ".next-bakery-layout2/types/**/*.ts",
+    ".next-bakery-layout2/dev/types/**/*.ts",
+    ".next-bakery-layout3/types/**/*.ts",
+    ".next-bakery-layout3/dev/types/**/*.ts",
+    ".next-bakery-final/types/**/*.ts",
+    ".next-bakery-final/dev/types/**/*.ts",
+    ".next-bakery-final2/types/**/*.ts",
+    ".next-bakery-final2/dev/types/**/*.ts",
+    ".next-bakery-release/types/**/*.ts",
+    ".next-bakery-release/dev/types/**/*.ts",
+    ".next-bakery-english/types/**/*.ts",
+    ".next-bakery-english/dev/types/**/*.ts",
+    ".next-bakery-english2/types/**/*.ts",
+    ".next-bakery-english2/dev/types/**/*.ts",
+    ".next-bakery-english3/types/**/*.ts",
+    ".next-bakery-english3/dev/types/**/*.ts",
+    ".next-bakery-english4/types/**/*.ts",
+    ".next-bakery-english4/dev/types/**/*.ts",
+    ".next-bakery-atomic-ui/types/**/*.ts",
+    ".next-bakery-atomic-ui/dev/types/**/*.ts",
+    ".next-bakery-atomic-ui2/types/**/*.ts",
+    ".next-bakery-atomic-ui2/dev/types/**/*.ts",
+    ".next-bakery-mcp/types/**/*.ts",
+    ".next-bakery-mcp/dev/types/**/*.ts",
+    ".next-bakery-mcp2/types/**/*.ts",
+    ".next-bakery-mcp2/dev/types/**/*.ts",
+    ".next-bakery-mcp3/types/**/*.ts",
+    ".next-bakery-mcp3/dev/types/**/*.ts",
+    ".next-bakery-mcp4/types/**/*.ts",
+    ".next-bakery-mcp4/dev/types/**/*.ts",
+    ".next-bakery-mcp5/types/**/*.ts",
+    ".next-bakery-mcp5/dev/types/**/*.ts"
+  ],
+  "exclude": [
+    "node_modules"
+  ]
+}
