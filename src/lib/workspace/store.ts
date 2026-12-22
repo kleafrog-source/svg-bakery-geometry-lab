@@ -58,7 +58,7 @@ export function mutateWorkspaceConfig(
   return setWorkspaceConfig(mutator(state.config), origin);
 }
 
-/** Сбрасывает воркспейс к чистым базовым значениям (opacity=1, glow=off). */
+/** Сбрасывает воркспейс к чистым базовым значениям (прозрачности = 1, скругление фона = 0). */
 export function resetWorkspace(origin: WorkspaceOrigin = 'agent'): WorkspaceSnapshot {
   return setWorkspaceConfig(cleanDefaults(), origin);
 }

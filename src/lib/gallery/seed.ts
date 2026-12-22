@@ -45,7 +45,6 @@ function buildSeed(spec: SeedSpec): BakeConfig {
     background: { ...base.style.background, ...applied.background },
     edge: { ...applied.edge },
     vertices: { ...applied.vertices },
-    glow: { ...applied.glow },
     perDim: {
       ...base.style.perDim,
       enabled: preset.perDimSlots !== undefined,
@@ -108,7 +107,7 @@ const SPECS: SeedSpec[] = [
     durationSeconds: 8, keyframes: 8, easing: 'smooth', icon: [512, 512],
     filename: 'hexagon-2d-cyber-neon.svg',
     title: 'Neon hexagon',
-    desc: 'A regular hexagon traced in glowing cyan over a black background.',
+    desc: 'A regular hexagon traced in bright cyan over a black background.',
   },
   {
     shape: 'polygon7', dimension: 2, presetId: 'minimalist-ink', rotations: [[0, 1]],
@@ -218,7 +217,7 @@ const SPECS: SeedSpec[] = [
     durationSeconds: 12, keyframes: 24, icon: [512, 512],
     filename: 'tesseract-4d-cyber-neon.svg',
     title: 'Neon tesseract',
-    desc: 'A 4D hypercube rotating in the XW and YZ planes with neon glow.',
+    desc: 'A 4D hypercube rotating in the XW and YZ planes with vivid neon edges.',
   },
   {
     shape: 'hypercube', dimension: 4, presetId: 'blueprint',
@@ -370,7 +369,7 @@ const SPECS: SeedSpec[] = [
     durationSeconds: 22, keyframes: 16, icon: [256, 256],
     filename: 'icosahedral-prism-4d-cyber-neon.svg',
     title: 'Neon icosahedral prism',
-    desc: 'An icosahedron prism with neon edges and glow.',
+    desc: 'An icosahedron prism with vivid neon edges.',
   },
   // ------------------------------ 5D ------------------------------
   {

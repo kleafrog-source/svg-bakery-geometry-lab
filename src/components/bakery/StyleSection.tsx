@@ -53,6 +53,64 @@ export function StyleSection({
         ))}
       </div>
 
+      <div className="space-y-3 rounded-md border border-zinc-800/70 bg-zinc-900/30 p-2">
+        <div className="space-y-2">
+          <TipSwitchRow
+            label="Прозрачный фон"
+            tip="Полностью убирает подложку. В сплошном режиме можно задать цвет и его непрозрачность."
+            checked={style.background.mode === 'transparent'}
+            onChange={(v) => onChange({ background: { ...style.background, mode: v ? 'transparent' : 'solid' } })}
+          />
+          <div className="space-y-1">
+            <LabelRow label="Цвет фона" />
+            <ColorInput
+              value={style.background.color}
+              onChange={(v) => onChange({ background: { ...style.background, color: v } })}
+              disabled={style.background.mode === 'transparent'}
+            />
+          </div>
+          <NumberField
+            label="Непрозрачность фона"
+            value={style.background.opacity}
+            onChange={(v) => onChange({ background: { ...style.background, opacity: v } })}
+            min={0}
+            max={1}
+            step={0.01}
+            precision={2}
+            disabled={style.background.mode === 'transparent'}
+            tip="Прозрачность заливки фона в сплошном режиме; 1 — непрозрачный фон."
+          />
+          <NumberField
+            label="Скругление фона"
+            unit="%"
+            value={style.background.cornerRadiusPercent}
+            onChange={(v) => onChange({ background: { ...style.background, cornerRadiusPercent: v } })}
+            min={0}
+            max={50}
+            step={1}
+            disabled={style.background.mode === 'transparent'}
+            tip="Радиус скругления фона в процентах от половины меньшей стороны; 0 — прямые углы."
+          />
+        </div>
+
+        <div className="space-y-2 border-t border-zinc-800/60 pt-2">
+          <TipSwitchRow
+            label="Показывать вершины"
+            tip="Вершины имеют отдельный цвет, толщину и непрозрачность независимо от выбранной раскраски рёбер."
+            checked={style.vertices.show}
+            onChange={(v) => onChange({ vertices: { ...style.vertices, show: v } })}
+          />
+          <div className={cn('space-y-2', !style.vertices.show && 'opacity-50')}>
+            <div className="space-y-1">
+              <LabelRow label="Цвет вершин" />
+              <ColorInput value={style.vertices.color} onChange={(v) => onChange({ vertices: { ...style.vertices, color: v } })} disabled={!style.vertices.show} />
+            </div>
+            <NumberField label="Радиус точек" unit="px" value={style.vertices.width} onChange={(v) => onChange({ vertices: { ...style.vertices, width: v } })} min={0.5} max={36} step={0.5} precision={1} disabled={!style.vertices.show} />
+            <NumberField label="Прозрачность вершин" value={style.vertices.opacity} onChange={(v) => onChange({ vertices: { ...style.vertices, opacity: v } })} min={0.05} max={1} step={0.01} precision={2} disabled={!style.vertices.show} />
+          </div>
+        </div>
+      </div>
+
       {mode === 'global' ? (
         <div className="space-y-3">
           <div className="space-y-1">
@@ -86,98 +144,6 @@ export function StyleSection({
             precision={2}
             tip="При сплошном фоне цвет линий смешивается с фоном заранее — меньше атрибутов в файле. При прозрачном фоне пишется stroke-opacity."
           />
-
-          <div className={cn('space-y-2 border-t border-zinc-800/60 pt-2', !style.vertices.show && 'opacity-50')}>
-            <TipSwitchRow
-              label="Показывать вершины"
-              tip="Точки-вершины агрегируются в один path (M…h.01) со скруглёнными наконечниками — дёшево по размеру файла."
-              checked={style.vertices.show}
-              onChange={(v) => onChange({ vertices: { ...style.vertices, show: v } })}
-            />
-            <div className="space-y-1">
-              <LabelRow label="Цвет вершин" />
-              <ColorInput
-                value={style.vertices.color}
-                onChange={(v) => onChange({ vertices: { ...style.vertices, color: v } })}
-                disabled={!style.vertices.show}
-              />
-            </div>
-            <NumberField
-              label="Радиус точек"
-              unit="px"
-              value={style.vertices.width}
-              onChange={(v) => onChange({ vertices: { ...style.vertices, width: v } })}
-              min={0.5}
-              max={36}
-              step={0.5}
-              precision={1}
-              disabled={!style.vertices.show}
-              tip="Размер маркера вершины: в запечённом SVG — толщина штриха-точки, в превью — круг половинного диаметра."
-            />
-            <NumberField
-              label="Прозрачность вершин"
-              value={style.vertices.opacity}
-              onChange={(v) => onChange({ vertices: { ...style.vertices, opacity: v } })}
-              min={0.05}
-              max={1}
-              step={0.01}
-              precision={2}
-              disabled={!style.vertices.show}
-              tip="Аналогично линиям: на сплошном фоне запекается в цвет, на прозрачном — fill-opacity."
-            />
-          </div>
-
-          <div className="space-y-2 border-t border-zinc-800/60 pt-2">
-            <TipSwitchRow
-              label="Прозрачный фон"
-              tip="Иконка без подложки: сквозь неё виден фон контейнера. Прозрачность стилей в этом случае остаётся атрибутами opacity."
-              checked={style.background.mode === 'transparent'}
-              onChange={(v) =>
-                onChange({ background: { ...style.background, mode: v ? 'transparent' : 'solid' } })
-              }
-            />
-            <div className="space-y-1">
-              <LabelRow label="Цвет фона" />
-              <ColorInput
-                value={style.background.color}
-                onChange={(v) => onChange({ background: { ...style.background, color: v } })}
-                disabled={style.background.mode === 'transparent'}
-              />
-            </div>
-            <NumberField
-              label="Скругление фона"
-              unit="%"
-              value={style.background.cornerRadiusPercent}
-              onChange={(v) =>
-                onChange({ background: { ...style.background, cornerRadiusPercent: v } })
-              }
-              min={0}
-              max={50}
-              step={1}
-              disabled={style.background.mode === 'transparent'}
-              tip="Радиус rx скруглённого прямоугольника фона, в % от половины меньшей стороны иконки; 0 — обычный прямоугольник."
-            />
-          </div>
-
-          <div className="space-y-2 border-t border-zinc-800/60 pt-2">
-            <TipSwitchRow
-              label="Свечение (glow)"
-              tip="Фильтр feGaussianBlur + feMerge на группе рёбер: неоновый ореол. Увеличивает файл незначительно, рендерится GPU."
-              checked={style.glow.enabled}
-              onChange={(v) => onChange({ glow: { ...style.glow, enabled: v } })}
-            />
-            <NumberField
-              label="Сила свечения"
-              value={style.glow.strength}
-              onChange={(v) => onChange({ glow: { ...style.glow, strength: v } })}
-              min={1}
-              max={20}
-              step={0.5}
-              precision={1}
-              disabled={!style.glow.enabled}
-              tip="stdDeviation фильтра GaussianBlur в px; в живом превью — shadowBlur = 2 × сила."
-            />
-          </div>
 
           <NumberField
             label="Поворот камеры"

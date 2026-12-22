@@ -36,7 +36,7 @@ import {
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
 import { cn } from '@/lib/utils';
-import type { GalleryListResponse, GalleryMeta } from '@/lib/gallery/types';
+import type { GalleryListResponse, GalleryMeta, GalleryNotesDocument, GalleryNoteEntry } from '@/lib/gallery/types';
 import { STYLE_PRESETS } from '@/lib/baker/stylePresets';
 
 interface GalleryPanelProps {
@@ -82,6 +82,57 @@ export function GalleryPanel({
   const [deleteTarget, setDeleteTarget] = React.useState<GalleryMeta | null>(null);
   const [renameTarget, setRenameTarget] = React.useState<GalleryMeta | null>(null);
   const [renameValue, setRenameValue] = React.useState('');
+  const [notesTarget, setNotesTarget] = React.useState<GalleryMeta | null>(null);
+  const [notes, setNotes] = React.useState<GalleryNotesDocument>({ revision: 0, entries: [] });
+  const [notesLoading, setNotesLoading] = React.useState(false);
+  const [notesError, setNotesError] = React.useState('');
+  const [drafts, setDrafts] = React.useState<Record<string, Partial<GalleryNoteEntry>>>({});
+  const [newNote, setNewNote] = React.useState<Partial<GalleryNoteEntry>>({ summary: '' });
+  const [notesBusy, setNotesBusy] = React.useState(false);
+
+  const loadNotes = React.useCallback(async (id: string) => {
+    setNotesLoading(true);
+    setNotesError('');
+    try {
+      const response = await fetch(`/api/gallery/${encodeURIComponent(id)}/notes`, { cache: 'no-store' });
+      const data = await response.json();
+      if (!response.ok || !data.ok) throw new Error(data.error ?? 'Не удалось прочитать заметки');
+      setNotes(data.notes);
+      setDrafts(Object.fromEntries(data.notes.entries.map((entry: GalleryNoteEntry) => [entry.id, { summary: entry.summary, userRequest: entry.userRequest ?? '', implementation: entry.implementation ?? '', missingCapability: entry.missingCapability ?? '', improvementSuggestion: entry.improvementSuggestion ?? '' }])));
+    } catch (error) {
+      setNotesError(error instanceof Error ? error.message : String(error));
+    } finally {
+      setNotesLoading(false);
+    }
+  }, []);
+
+  const openNotes = (item: GalleryMeta) => {
+    setNotesTarget(item);
+    setNewNote({ summary: '' });
+    void loadNotes(item.id);
+  };
+
+  const mutateNote = async (url: string, method: 'POST' | 'PUT' | 'DELETE', body?: unknown) => {
+    if (!notesTarget) return;
+    setNotesBusy(true);
+    setNotesError('');
+    try {
+      const response = await fetch(url, { method, headers: body ? { 'content-type': 'application/json' } : undefined, body: body ? JSON.stringify(body) : undefined });
+      const data = await response.json();
+      if (response.status === 409) {
+        await loadNotes(notesTarget.id);
+        throw new Error('Заметки изменились в другом окне. Список обновлён; проверьте текст и повторите действие.');
+      }
+      if (!response.ok || !data.ok) throw new Error(data.error ?? 'Не удалось сохранить заметку');
+      setNotes(data.notes);
+      setDrafts(Object.fromEntries(data.notes.entries.map((entry: GalleryNoteEntry) => [entry.id, { summary: entry.summary, userRequest: entry.userRequest ?? '', implementation: entry.implementation ?? '', missingCapability: entry.missingCapability ?? '', improvementSuggestion: entry.improvementSuggestion ?? '' }])));
+      setNewNote({ summary: '' });
+    } catch (error) {
+      setNotesError(error instanceof Error ? error.message : String(error));
+    } finally {
+      setNotesBusy(false);
+    }
+  };
 
   const sandbox = list?.mode === 'sandbox';
   const items = list?.items ?? [];
@@ -153,7 +204,8 @@ export function GalleryPanel({
                   {item.badges.keyframes}f·{item.badges.durationSeconds}s
                 </Badge>
               </div>
-              <div className="mt-auto flex items-center justify-end gap-1 pt-1 opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100">
+              <div className="mt-auto flex items-center justify-end gap-1 pt-1 opacity-100">
+                {(item.notesCount ?? 0) > 0 ? <Button variant="outline" size="sm" className="h-6 gap-1 px-2 text-[10px] text-sky-300" onClick={() => openNotes(item)} title="Открыть заметки в режиме редактирования"><Pencil className="h-3 w-3" />Заметки · {item.notesCount}</Button> : null}
                 <Button
                   variant="ghost"
                   size="sm"
@@ -186,7 +238,7 @@ export function GalleryPanel({
   return (
     <>
       <Dialog open={open} onOpenChange={onOpenChange}>
-        <DialogContent className="flex max-h-[92vh] w-[min(1180px,96vw)] max-w-none flex-col gap-3 border-zinc-800 bg-zinc-950 p-4 sm:p-5">
+        <DialogContent className="fixed left-auto right-0 top-0 flex h-[100dvh] max-h-[100dvh] w-[min(860px,96vw)] max-w-none translate-x-0 translate-y-0 flex-col gap-3 rounded-r-none border-zinc-800 bg-zinc-950 p-4 shadow-2xl sm:p-5">
           <DialogHeader className="shrink-0 space-y-1.5">
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
               <DialogTitle className="flex items-center gap-2 text-base">
@@ -287,7 +339,7 @@ export function GalleryPanel({
               size="sm"
               className="ml-auto h-8 gap-1.5 border-zinc-700 bg-zinc-900/60 text-xs"
               onClick={onCreateNew}
-              title="Сбросить настройки в дефолт (opacity=1, glow=off) и отвязать элемент галереи"
+              title="Сбросить настройки в дефолт (прозрачности = 1, скругление фона = 0) и отвязать элемент галереи"
             >
               <FilePlus2 className="h-3.5 w-3.5" />
               Создать новый (Reset)
@@ -306,6 +358,28 @@ export function GalleryPanel({
             ) : (
               cardList
             )}
+          </div>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={!!notesTarget} onOpenChange={(value) => !value && setNotesTarget(null)}>
+        <DialogContent className="flex max-h-[88vh] w-[min(760px,94vw)] max-w-none flex-col gap-3 border-zinc-800 bg-zinc-950 p-4">
+          <DialogHeader>
+            <DialogTitle className="text-sm">Заметки · {notesTarget?.name}</DialogTitle>
+          <DialogDescription className="text-xs">История сохраняется вместе с элементом. Изменения применяются только после нажатия «Сохранить».</DialogDescription>
+          </DialogHeader>
+          {notesError && <p role="alert" className="rounded border border-red-800 bg-red-950/40 p-2 text-xs text-red-300">{notesError}</p>}
+          <div className="min-h-0 flex-1 space-y-3 overflow-y-auto pr-1">
+            {notesLoading ? <p className="text-xs text-zinc-400">Загрузка…</p> : notes.entries.length ? notes.entries.map((entry) => {
+              const draft = drafts[entry.id] ?? {};
+              const fields = [['summary', 'Сводка', true], ['userRequest', 'Запрос пользователя', false], ['implementation', 'Связь с возможностями приложения', false], ['missingCapability', 'Недостающая возможность', false], ['improvementSuggestion', 'Предложение по улучшению', false]] as const;
+              return <section key={entry.id} className="space-y-2 rounded-md border border-zinc-800 bg-zinc-900/50 p-3">
+                <div className="flex items-center justify-between text-[10px] text-zinc-500"><span>{entry.author === 'agent' ? 'Агент' : 'Пользователь'} · {entry.kind === 'creation' ? 'Сохранение' : entry.kind === 'update' ? 'Обновление' : 'Заметка'}</span><span>{new Date(entry.createdAt).toLocaleString()}</span></div>
+                {fields.map(([key, label, required]) => <label key={key} className="block space-y-1 text-[11px] text-zinc-400">{label}{!required && ' · необязательно'}<textarea value={String(draft[key] ?? '')} maxLength={key === 'summary' ? 1200 : key === 'userRequest' || key === 'implementation' ? 5000 : 3000} onChange={(event) => setDrafts((value) => ({ ...value, [entry.id]: { ...value[entry.id], [key]: event.target.value } }))} className="min-h-12 w-full resize-y rounded border border-zinc-700 bg-zinc-950 p-2 text-xs text-zinc-100 outline-none focus:border-amber-400" /></label>)}
+                <div className="flex justify-end gap-2"><Button size="sm" variant="ghost" disabled={notesBusy} onClick={() => setDrafts((value) => ({ ...value, [entry.id]: { summary: entry.summary, userRequest: entry.userRequest ?? '', implementation: entry.implementation ?? '', missingCapability: entry.missingCapability ?? '', improvementSuggestion: entry.improvementSuggestion ?? '' } }))}>Отмена</Button><Button size="sm" variant="outline" disabled={notesBusy} onClick={() => void mutateNote(`/api/gallery/${encodeURIComponent(notesTarget!.id)}/notes/${encodeURIComponent(entry.id)}`, 'PUT', { note: draft, expectedRevision: notes.revision })}>{notesBusy ? 'Сохранение…' : 'Сохранить'}</Button><Button size="sm" variant="ghost" className="text-red-400" disabled={notesBusy} onClick={() => void mutateNote(`/api/gallery/${encodeURIComponent(notesTarget!.id)}/notes/${encodeURIComponent(entry.id)}?expectedRevision=${notes.revision}`, 'DELETE')}>Удалить</Button></div>
+              </section>;
+            }) : !notesLoading ? <p className="rounded border border-dashed border-zinc-800 p-4 text-center text-xs text-zinc-500">Заметок пока нет</p> : null}
+            <section className="space-y-2 rounded-md border border-sky-900/70 bg-sky-950/20 p-3"><h3 className="text-xs font-medium text-sky-200">Добавить заметку</h3><label className="block space-y-1 text-[11px] text-zinc-400">Сводка · обязательное поле<textarea value={String(newNote.summary ?? '')} maxLength={1200} onChange={(event) => setNewNote((value) => ({ ...value, summary: event.target.value }))} className="min-h-12 w-full rounded border border-zinc-700 bg-zinc-950 p-2 text-xs text-zinc-100" /></label><div className="grid gap-2 sm:grid-cols-2">{([['userRequest','Запрос пользователя'],['implementation','Связь с возможностями приложения'],['missingCapability','Недостающая возможность'],['improvementSuggestion','Предложение по улучшению']] as const).map(([key,label]) => <label key={key} className="block space-y-1 text-[11px] text-zinc-400">{label} · необязательно<textarea value={String(newNote[key] ?? '')} onChange={(event) => setNewNote((value) => ({ ...value, [key]: event.target.value }))} className="min-h-12 w-full rounded border border-zinc-700 bg-zinc-950 p-2 text-xs text-zinc-100" /></label>)}</div><div className="flex justify-end"><Button size="sm" disabled={notesBusy || !String(newNote.summary ?? '').trim()} onClick={() => void mutateNote(`/api/gallery/${encodeURIComponent(notesTarget!.id)}/notes`, 'POST', { note: newNote, expectedRevision: notes.revision })}>Добавить</Button></div></section>
           </div>
         </DialogContent>
       </Dialog>

@@ -78,6 +78,7 @@ export const SHAPE_CATALOG: ShapeMeta[] = [
     description:
       'Семейство n-кубов: 2^n вершин и n·2^(n−1) рёбер. Все вершины — (±1)^n, рёбра соединяют вершины, отличающиеся одной координатой. Размерность 1..10.',
   },
+  { id: 'magnetic-orbital', category: 'regular', dimRange: [3, 3], nameForDim: () => 'Magnetic orbital (geometric analogy)', description: 'Geometric analogy based on spherical harmonics Y_lm; not a physical simulation of magnetic tomography or quantum orbitals.' },
   {
     id: 'simplex',
     category: 'families',

@@ -33,7 +33,7 @@ export function BakingSection({
           min={32}
           max={2048}
           step={1}
-          tip="viewBox выходного SVG. Физический размер на странице задаётся CSS контейнером, viewBox фиксирует систему координат."
+          tip="Ширина viewBox итогового SVG. При изменении центр X автоматически переносится в середину. Размер живого превью задаётся отдельно."
         />
         <NumberField
           label="Высота иконки"
@@ -43,7 +43,7 @@ export function BakingSection({
           min={32}
           max={2048}
           step={1}
-          tip="Вторая сторона viewBox; центр проекции должен лежать внутри."
+          tip="Высота viewBox итогового SVG. При изменении центр Y автоматически переносится в середину. Размер живого превью задаётся отдельно."
         />
         <NumberField
           label="Центр X"
@@ -52,7 +52,7 @@ export function BakingSection({
           min={0}
           max={icon.width}
           step={1}
-          tip="Координата X центра проекции в viewBox; обычно половина ширины."
+          tip="Координата X центра проекции в viewBox. Для центрирования укажите половину ширины."
         />
         <NumberField
           label="Центр Y"
@@ -61,9 +61,17 @@ export function BakingSection({
           min={0}
           max={icon.height}
           step={1}
-          tip="Координата Y центра проекции в viewBox; обычно половина высоты."
+          tip="Координата Y центра проекции в viewBox. Для центрирования укажите половину высоты."
         />
       </div>
+      <button
+        type="button"
+        onClick={() => onIconChange({ centerX: Math.round(icon.width / 2), centerY: Math.round(icon.height / 2) })}
+        className="h-7 rounded border border-zinc-700 bg-zinc-900 px-2 text-[10px] text-zinc-300 hover:border-amber-400/60 hover:text-amber-200"
+        title="Разместить центр фигуры в середине выходного SVG"
+      >
+        Центрировать в SVG
+      </button>
 
       <div className="space-y-1.5">
         <LabelRow

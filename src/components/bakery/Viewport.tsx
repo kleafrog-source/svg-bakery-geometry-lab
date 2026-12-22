@@ -75,7 +75,7 @@ export function Viewport({
 
   const stats = React.useMemo(() => {
     try {
-      const shape = getShape(geometry.shape, dim, geometry.params);
+      const shape = getShape(geometry.shape, dim, geometry.params, geometry.orbital);
       const lodEdges = subsampleEdges(shape.connections, optimization.edgePercent).length;
       return {
         vertices: shape.vertices.length,
@@ -85,7 +85,7 @@ export function Viewport({
     } catch {
       return null;
     }
-  }, [geometry.shape, geometry.params, dim, optimization.edgePercent]);
+  }, [geometry.shape, geometry.params, geometry.orbital, dim, optimization.edgePercent]);
 
   React.useEffect(() => {
     if (mode !== 'live') return;
@@ -96,7 +96,7 @@ export function Viewport({
 
     let shape: Shape;
     try {
-      shape = getShape(geometry.shape, dim, geometry.params);
+      shape = getShape(geometry.shape, dim, geometry.params, geometry.orbital);
     } catch {
       return;
     }
@@ -113,6 +113,7 @@ export function Viewport({
     const axes = style.perDim.enabled ? edgeAxes(shape) : null;
     const slots = style.perDim.slots;
     const solidBg = style.background.mode === 'solid';
+    const opaqueSolidBg = solidBg && style.background.opacity >= 1;
     const bgColor = style.background.color;
     const cameraRad = (style.cameraRotationDeg * Math.PI) / 180;
     const showVerts =
@@ -123,21 +124,21 @@ export function Viewport({
       if (axes) {
         const slot = slots[axes[i]] ?? slots[9];
         return {
-          color: solidBg ? mix(slot.color, bgColor, slot.opacity) : slot.color,
-          alpha: solidBg ? 1 : slot.opacity,
+          color: opaqueSolidBg ? mix(slot.color, bgColor, slot.opacity) : slot.color,
+          alpha: opaqueSolidBg ? 1 : slot.opacity,
           width: slot.width,
         };
       }
       return {
-        color: solidBg ? mix(style.edge.color, bgColor, style.edge.opacity) : style.edge.color,
-        alpha: solidBg ? 1 : style.edge.opacity,
+        color: opaqueSolidBg ? mix(style.edge.color, bgColor, style.edge.opacity) : style.edge.color,
+        alpha: opaqueSolidBg ? 1 : style.edge.opacity,
         width: style.edge.width,
       };
     };
-    const vertColor = solidBg
+    const vertColor = opaqueSolidBg
       ? mix(style.vertices.color, bgColor, style.vertices.opacity)
       : style.vertices.color;
-    const vertAlpha = solidBg ? 1 : style.vertices.opacity;
+    const vertAlpha = opaqueSolidBg ? 1 : style.vertices.opacity;
 
     let raf = 0;
     let lastT = performance.now();
@@ -162,8 +163,24 @@ export function Viewport({
       ctx.setTransform(1, 0, 0, 1, width / 2, height / 2);
 
       if (solidBg) {
-        ctx.fillStyle = bgColor;
-        ctx.fillRect(-width / 2, -height / 2, width, height);
+        if (style.background.opacity >= 1) {
+          ctx.fillStyle = bgColor;
+          ctx.fillRect(-width / 2, -height / 2, width, height);
+        } else {
+          ctx.fillStyle = '#27272a';
+          ctx.fillRect(-width / 2, -height / 2, width, height);
+          ctx.fillStyle = '#3f3f46';
+          const cell = 20;
+          for (let y = -height / 2, ry = 0; y < height / 2; y += cell, ry++) {
+            for (let x = -width / 2, rx = 0; x < width / 2; x += cell, rx++) {
+              if ((rx + ry) % 2 === 0) ctx.fillRect(x, y, cell, cell);
+            }
+          }
+          ctx.globalAlpha = style.background.opacity;
+          ctx.fillStyle = bgColor;
+          ctx.fillRect(-width / 2, -height / 2, width, height);
+          ctx.globalAlpha = 1;
+        }
       } else {
         const cell = 20;
         ctx.fillStyle = '#27272a';
@@ -194,27 +211,16 @@ export function Viewport({
         ctx.globalAlpha = s.alpha;
         ctx.strokeStyle = s.color;
         ctx.lineWidth = s.width;
-        if (style.glow.enabled) {
-          ctx.shadowBlur = style.glow.strength * 2;
-          ctx.shadowColor = s.color;
-        } else {
-          ctx.shadowBlur = 0;
-        }
         ctx.beginPath();
         ctx.moveTo(points[i1][0], points[i1][1]);
         ctx.lineTo(points[i2][0], points[i2][1]);
         ctx.stroke();
       });
       ctx.globalAlpha = 1;
-      ctx.shadowBlur = 0;
 
       if (showVerts && points.length > 0) {
         ctx.fillStyle = vertColor;
         ctx.globalAlpha = vertAlpha;
-        if (style.glow.enabled) {
-          ctx.shadowBlur = style.glow.strength * 2;
-          ctx.shadowColor = vertColor;
-        }
         const r = Math.max(0.5, style.vertices.width / 2);
         for (const p of points) {
           ctx.beginPath();
@@ -222,7 +228,6 @@ export function Viewport({
           ctx.fill();
         }
         ctx.globalAlpha = 1;
-        ctx.shadowBlur = 0;
       }
 
       if (style.capsule.show && points.length > 0) {

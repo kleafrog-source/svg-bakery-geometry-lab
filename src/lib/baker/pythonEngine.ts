@@ -33,7 +33,7 @@ FAMILY_RANGES = {
 
 FIXED_DIMS = {
     "polygon5": 2, "polygon6": 2, "polygon7": 2, "polygon8": 2, "ngon": 2,
-    "dodecahedron": 3, "icosahedron": 3, "torus3d": 3,
+    "dodecahedron": 3, "icosahedron": 3, "torus3d": 3, "magnetic-orbital": 3,
     "triangularPrism": 3, "hexagonalPrism": 3,
     "cell24": 4, "cell600": 4, "cell120": 4,
     "prismTet": 4, "prismOct": 4, "prismDodeca": 4, "prismIco": 4,
@@ -748,8 +748,72 @@ def effective_dim(geo):
     return d
 
 
-def build_shape(name, dim, params):
+def _fact(n):
+    out = 1
+    for i in range(2, n + 1): out *= i
+    return out
+
+def _legendre(l, m, x):
+    pmm = 1.0
+    if m > 0:
+        root = math.sqrt(max(0.0, 1.0 - x*x)); fact = 1.0
+        for _ in range(1, m + 1): pmm *= -fact * root; fact += 2.0
+    if l == m: return pmm
+    pmmp1 = x * (2*m + 1) * pmm
+    if l == m + 1: return pmmp1
+    pll = 0.0
+    for ll in range(m + 2, l + 1):
+        pll = ((2*ll-1)*x*pmmp1 - (ll+m-1)*pmm)/(ll-m); pmm, pmmp1 = pmmp1, pll
+    return pll
+
+def build_magnetic_orbital(cfg):
+    preset = cfg.get("preset", "s"); mode = cfg.get("mode", "real")
+    l = int(cfg.get("l", 0)); m = int(cfg.get("m", 0))
+    pairs = {"s": (0,0), "p_z": (1,0), "d_z2": (2,0), "d_xy": (2,2), "d_x2y2": (2,2)}
+    if preset in pairs: l, m = pairs[preset]
+    resolution = int(cfg.get("resolution", 16)); radius = float(cfg.get("radius", 1.0)); threshold = float(cfg.get("threshold", 0.0))
+    if not (8 <= resolution <= 20): raise ValueError("Orbital resolution must be an integer from 8 to 20.")
+    if not (0 <= l <= 2 and abs(m) <= l): raise ValueError("Orbital quantum numbers require 0 <= l <= 2 and |m| <= l.")
+    # Spherical harmonics use |m| for the associated Legendre polynomial;
+    # negative m differs by a real sign factor, which does not change |Y_lm|.
+    # The sampled geometric envelope therefore stays symmetric in m.
+    if mode == "imag" and m == 0: raise ValueError("Imaginary part is identically zero for m=0.")
+    am = abs(m); norm = math.sqrt((2*l+1)/(4*math.pi) * _fact(l-am)/_fact(l+am)); phase = -1.0 if am % 2 else 1.0
+    def harmonic(theta, phi):
+        p = _legendre(l, am, math.cos(theta))
+        re = math.sqrt(2.0)*norm*phase*p*math.cos(am*phi); im = math.sqrt(2.0)*norm*phase*p*math.sin(am*phi)
+        if mode == "modulus": return math.hypot(re, im)/math.sqrt(2.0)
+        if mode == "imag": return im
+        if preset == "d_xy": return im
+        if preset == "d_x2y2": return re
+        return re
+    around = resolution*2; samples=[]; maxamp=0.0
+    for ti in range(resolution+1):
+        theta=math.pi*ti/resolution
+        for pi in range(around):
+            phi=2.0*math.pi*pi/around; amp=harmonic(theta,phi); samples.append((theta,phi,amp)); maxamp=max(maxamp,abs(amp))
+    verts=[]; vmap={}; ids=[]
+    for theta,phi,amp in samples:
+        if maxamp and abs(amp)/maxamp < threshold: ids.append(None); continue
+        r=radius*abs(amp)/max(maxamp,1e-30)
+        point=(r*math.sin(theta)*math.cos(phi),r*math.sin(theta)*math.sin(phi),r*math.cos(theta))
+        key=tuple(round(v*1e9) for v in point)
+        if key not in vmap: vmap[key]=len(verts); verts.append(list(point))
+        ids.append(vmap[key])
+    edges=[]; seen=set()
+    def add(a,b):
+        if a is None or b is None or a==b:return
+        key=(min(a,b),max(a,b))
+        if key not in seen:seen.add(key);edges.append([a,b])
+    for ti in range(resolution+1):
+        for pi in range(around):
+            i=ti*around+pi; add(ids[i],ids[ti*around+(pi+1)%around])
+            if ti<resolution:add(ids[i],ids[(ti+1)*around+pi])
+    return verts,edges
+def build_shape(name, dim, params, orbital=None):
     params = list(params or [])
+    if name == "magnetic-orbital":
+        return build_magnetic_orbital(orbital or {})
     if name == "hypercube":
         return _hypercube(_clamp_int(dim, 1, 10))
     if name == "simplex":
@@ -981,11 +1045,11 @@ def key_splines(k, easing):
     return ";".join([spline] * k)
 
 
-def stroke_paint(color, opacity, bg_mode, bg_color):
+def stroke_paint(color, opacity, bg_mode, bg_color, bg_opacity):
     # Opacity-baking per the skill: with a known solid background, mix the
     # stroke color into it. With a transparent background baking is invalid,
     # so fall back to a static stroke-opacity attribute (never animated).
-    if bg_mode == "solid" and opacity < 1.0:
+    if bg_mode == "solid" and bg_opacity >= 1.0 and opacity < 1.0:
         return mix(color, bg_color, opacity), None
     if opacity >= 1.0:
         return color, None
@@ -998,7 +1062,7 @@ def stroke_paint(color, opacity, bg_mode, bg_color):
 def bake(cfg):
     geo = cfg["geometry"]
     dim = effective_dim(geo)
-    verts, edges = build_shape(geo["shape"], dim, geo.get("params", []))
+    verts, edges = build_shape(geo["shape"], dim, geo.get("params", []), geo.get("orbital"))
     rotations = [tuple(p) for p in geo["rotations"]]
     isometric = bool(geo["isometric"])
     distance = float(geo["distance"])
@@ -1249,8 +1313,6 @@ def assemble_svg(cfg, edge_ds, vert_ds, cap_xy, k, scale, static, show_verts, bu
     cap_cfg = style["capsule"]
     opt = cfg.get("optimization", {})
     minify = bool(opt.get("minify", True))
-    glow = style.get("glow", {})
-    glow_on = bool(glow.get("enabled", False))
     dur = float(timing["duration_seconds"])
     easing = timing["easing"]
 
@@ -1269,29 +1331,17 @@ def assemble_svg(cfg, edge_ds, vert_ds, cap_xy, k, scale, static, show_verts, bu
         rx = float(bg["corner_radius_percent"]) / 100.0 * (min(w, h) / 2.0)
         lines.append(
             ind
-            + '<rect width="%d" height="%d" fill="%s"%s/>'
-            % (w, h, bg["color"], (' rx="%s"' % g(rx)) if rx > 0 else "")
+            + '<rect width="%d" height="%d" fill="%s"%s%s/>'
+            % (w, h, bg["color"], (' fill-opacity="%s"' % g(float(bg.get("opacity", 1.0)))) if float(bg.get("opacity", 1.0)) < 1.0 else "", (' rx="%s"' % g(rx)) if rx > 0 else "")
         )
-    if glow_on:
-        lines.append(
-            ind
-            + '<filter id="gl" x="-50%%" y="-50%%" width="200%%" height="200%%">'
-            % ()
-        )
-        lines.append(ind2 + '<feGaussianBlur stdDeviation="%s" result="b"/>' % g(glow["strength"]))
-        lines.append(ind2 + "<feMerge><feMergeNode in=\"b\"/><feMergeNode in=\"SourceGraphic\"/></feMerge>")
-        lines.append(ind + "</filter>")
 
     camera = float(style["camera_rotation_deg"])
     if camera != 0.0:
         lines.append(ind + '<g transform="rotate(%s %s %s)">' % (g(camera), g(cx), g(cy)))
     else:
         lines.append(ind + "<g>")
-    if glow_on:
-        lines.append(ind + '<g filter="url(#gl)">')
-
     def paint(color, opacity):
-        c, op = stroke_paint(color, opacity, bg["mode"], bg["color"])
+        c, op = stroke_paint(color, opacity, bg["mode"], bg["color"], float(bg.get("opacity", 1.0)))
         return c, (' stroke-opacity="%s"' % op) if op is not None else ""
 
     # edges: one path per bucket (per-dimension styling or single global)
@@ -1362,8 +1412,6 @@ def assemble_svg(cfg, edge_ds, vert_ds, cap_xy, k, scale, static, show_verts, bu
         )
         lines.append(ind2 + "</g>")
 
-    if glow_on:
-        lines.append(ind + "</g>")
     lines.append(ind + "</g>")
     lines.append("</svg>")
     return sep.join(lines)
@@ -1382,7 +1430,7 @@ def anim_attrs(k, easing, dur):
 def dump_geometry(cfg):
     geo = cfg["geometry"]
     dim = effective_dim(geo)
-    verts, edges = build_shape(geo["shape"], dim, geo.get("params", []))
+    verts, edges = build_shape(geo["shape"], dim, geo.get("params", []), geo.get("orbital"))
     axes = [edge_axis(verts, e) for e in edges]
     lod = subsample_edges(edges, float(cfg.get("optimization", {}).get("edge_percent", 100)))
     print(json.dumps({

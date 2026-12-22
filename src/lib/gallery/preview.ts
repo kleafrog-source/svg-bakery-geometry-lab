@@ -1,9 +1,7 @@
 // Галерея: рендер статичного превью (первый кадр, t = 0) для карточек.
 //
 // Математика стиля зеркалирует Viewport.tsx (canvas): сплошной фон ->
-// подмешивание цвета в фон (opacity = 1), прозрачный фон -> исходный цвет +
-// атрибут opacity; слоты по осям для per-dim стиля; свечение через
-// feGaussianBlur с дублированной «размытой» группой под чёткой группой.
+// альфа-фон и слоты по осям для per-dimension стиля.
 import { type BakeConfig, effectiveDimension } from '@/lib/baker/config';
 import { framePoints } from '@/lib/renderer/engine';
 import { edgeAxes, getShape, subsampleEdges } from '@/lib/renderer/shapeRegistry';
@@ -48,7 +46,7 @@ interface Bucket {
  */
 export function renderPreviewSvg(config: BakeConfig): string {
   const effDim = effectiveDimension(config.geometry.shape, config.geometry.dimension);
-  const shape = getShape(config.geometry.shape, effDim, config.geometry.params);
+  const shape = getShape(config.geometry.shape, effDim, config.geometry.params, config.geometry.orbital);
 
   const w = config.icon.width;
   const h = config.icon.height;
@@ -82,12 +80,13 @@ export function renderPreviewSvg(config: BakeConfig): string {
   const points: Point2D[] = framePoints(shape, 0, rotations, settings, scale);
 
   const solidBg = config.style.background.mode === 'solid';
+  const opaqueSolidBg = solidBg && config.style.background.opacity >= 1;
   const bgColor = config.style.background.color;
   const axes = config.style.perDim.enabled ? edgeAxes(shape) : null;
 
   // Стиль линии: pre-blend на сплошном фоне, иначе исходный цвет + opacity.
   const paint = (color: string, opacity: number): { stroke: string; opacityAttr: string } =>
-    solidBg
+    opaqueSolidBg
       ? { stroke: mix(color, bgColor, opacity), opacityAttr: '' }
       : { stroke: color, opacityAttr: ` stroke-opacity="${num(opacity, 3)}"` };
 
@@ -124,14 +123,7 @@ export function renderPreviewSvg(config: BakeConfig): string {
     })
     .join('');
 
-  // Свечение: размытая копия рёбер ПОД чёткой группой, чтобы линии
-  // оставались читаемыми (сравнимо с shadowBlur в canvas-рендере).
-  let edgeMarkup: string;
-  if (config.style.glow.enabled) {
-    edgeMarkup = `<g filter="url(#gl)">${paths}</g><g>${paths}</g>`;
-  } else {
-    edgeMarkup = `<g>${paths}</g>`;
-  }
+  const edgeMarkup = `<g>${paths}</g>`;
 
   // Вершины: те же правила autoHide + pre-blend, r = max(0.5, width/2).
   let vertexMarkup = '';
@@ -143,7 +135,7 @@ export function renderPreviewSvg(config: BakeConfig): string {
     );
   if (showVertices && points.length > 0) {
     const radius = Math.max(0.5, config.style.vertices.width / 2);
-    const solid = solidBg;
+    const solid = opaqueSolidBg;
     const fill = solid
       ? mix(config.style.vertices.color, bgColor, config.style.vertices.opacity)
       : config.style.vertices.color;
@@ -173,16 +165,11 @@ export function renderPreviewSvg(config: BakeConfig): string {
   parts.push(
     `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}" width="${w}" height="${h}" role="img">`
   );
-  if (config.style.glow.enabled) {
-    parts.push(
-      `<defs><filter id="gl" x="-40%" y="-40%" width="180%" height="180%">` +
-        `<feGaussianBlur stdDeviation="${num(config.style.glow.strength, 4)}"/></filter></defs>`
-    );
-  }
   if (solidBg) {
+    const opacity = config.style.background.opacity < 1 ? ` fill-opacity="${num(config.style.background.opacity, 3)}"` : '';
     const rx = num((config.style.background.cornerRadiusPercent / 100) * halfMin, 2);
     parts.push(
-      `<rect x="0" y="0" width="${w}" height="${h}" fill="${bgColor}" rx="${rx}"/>`
+      `<rect x="0" y="0" width="${w}" height="${h}" fill="${bgColor}"${opacity}${Number(rx) > 0 ? ` rx="${rx}"` : ''}/>`
     );
   }
   parts.push(`<g transform="translate(${cx},${cy}) rotate(${cam})">`);

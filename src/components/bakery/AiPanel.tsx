@@ -155,7 +155,7 @@ export function AiPanel({ placement, connectionOpen = false, onConnectionOpenCha
   const [saving, setSaving] = React.useState(false);
   const [savingTranscript, setSavingTranscript] = React.useState(false);
   const [transcriptStatus, setTranscriptStatus] = React.useState('');
-  const inputRef = React.useRef<HTMLInputElement>(null);
+  const inputRef = React.useRef<HTMLTextAreaElement>(null);
 
   React.useEffect(() => {
     if (placement !== 'left') return;
@@ -491,7 +491,7 @@ export function AiPanel({ placement, connectionOpen = false, onConnectionOpenCha
       </div>
 
       {view === 'chat' || view === 'tools' ? <form className="flex shrink-0 items-end gap-2 border-t border-zinc-800 p-2" onSubmit={(e) => { e.preventDefault(); void sendMessage(); }}>
-        <Input ref={inputRef} value={input} onChange={(e) => setInput(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); void sendMessage(); } }} placeholder={`Сообщение ${assistantName}…`} className="h-8 border-zinc-700 bg-zinc-900 text-xs" aria-label={`Сообщение ${assistantName}`} />
+        <Textarea ref={inputRef} rows={1} value={input} onChange={(e) => setInput(e.target.value)} placeholder={`Сообщение ${assistantName}…`} className="chat-composer-scrollbar min-h-8 max-h-80 min-w-0 flex-1 resize-none overflow-y-auto border-zinc-700 bg-zinc-900 px-2 py-1.5 text-xs leading-4" aria-label={`Сообщение ${assistantName}`} />
         <Button type="submit" size="sm" className="h-8 w-9 shrink-0 bg-amber-400 p-0 text-zinc-950 hover:bg-amber-300" disabled={busy || !input.trim()} aria-label="Отправить">{busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Send className="h-3.5 w-3.5" />}</Button>
       </form> : null}
     </section>

@@ -15,6 +15,7 @@ next-env.d.ts
 /test-gallery/
 /upload/
 /chat-history/
+/local-diagnostics/
 /agent-ctx/
 /notes/
 

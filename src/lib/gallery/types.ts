@@ -23,8 +23,28 @@ export interface GalleryMeta {
   badges: GalleryBadges;
   createdAt: string;
   updatedAt: string;
+  /** Number of persisted notes; omitted only by older remote clients. */
+  notesCount?: number;
 }
 
+export interface GalleryNoteEntry {
+  id: string;
+  createdAt: string;
+  kind: 'creation' | 'update' | 'user';
+  author: 'agent' | 'user';
+  summary: string;
+  userRequest?: string;
+  implementation?: string;
+  missingCapability?: string;
+  improvementSuggestion?: string;
+}
+
+export type GalleryAgentNoteInput = Pick<GalleryNoteEntry, 'summary' | 'userRequest' | 'implementation'> & Partial<Pick<GalleryNoteEntry, 'missingCapability' | 'improvementSuggestion'>>;
+export type GalleryAgentUpdateNoteInput = Pick<GalleryNoteEntry, 'summary'> & Partial<Pick<GalleryNoteEntry, 'userRequest' | 'implementation' | 'missingCapability' | 'improvementSuggestion'>>;
+export interface GalleryNotesDocument {
+  revision: number;
+  entries: GalleryNoteEntry[];
+}
 export interface GalleryItem {
   meta: GalleryMeta;
   /** Полный снимок настроек — содержимое settings.json. */
@@ -58,4 +78,13 @@ export interface GalleryMutationResult {
   ok: boolean;
   item?: GalleryMeta;
   error?: string;
+  conflict?: boolean;
+}
+
+export interface GalleryNotesResult {
+  ok: boolean;
+  itemId?: string;
+  notes?: GalleryNotesDocument;
+  error?: string;
+  conflict?: boolean;
 }

@@ -48,7 +48,7 @@ export function ShapeSection({ geometry, onSelectShape, onChange }: ShapeSection
     return SHAPE_CATALOG.map((meta) => {
       const [dmin, dmax] = meta.dimRange;
       const dim = Math.max(dmin, Math.min(dmax, geometry.dimension));
-      const counts = shapeCounts(meta.id, dim);
+      const counts = shapeCounts(meta.id, dim, [], meta.id === geometry.shape ? geometry.orbital : undefined);
       return {
         id: meta.id,
         category: meta.category,
@@ -62,7 +62,7 @@ export function ShapeSection({ geometry, onSelectShape, onChange }: ShapeSection
         params: getShapeDef(meta.id)?.params ?? [],
       };
     });
-  }, [geometry.dimension]);
+  }, [geometry.dimension, geometry.shape, geometry.orbital]);
 
   const q = query.trim().toLowerCase();
   const filtered = q
@@ -159,6 +159,43 @@ export function ShapeSection({ geometry, onSelectShape, onChange }: ShapeSection
                           onChange={(v) => onChange({ dimension: Math.round(v) })}
                           tip="Универсальные семейства живут в 1D–10D: размерность меняет число вершин и рёбер экспоненциально."
                         />
+                      </div>
+                    ) : null}
+                    {active && r.id === 'magnetic-orbital' ? (
+                      <div className="mt-1 ml-1 space-y-1 border-l-2 border-amber-400/40 pl-2">
+                        <label className="block text-[10px] text-zinc-400">Orbital preset
+                          <select className="mt-1 h-7 w-full rounded border border-zinc-700 bg-zinc-900 px-2 text-xs" value={geometry.orbital.preset} onChange={(e) => {
+                            const preset = e.target.value as typeof geometry.orbital.preset;
+                            const pair: Record<string, [number, number]> = { s:[0,0], p_z:[1,0], d_z2:[2,0], d_xy:[2,2], d_x2y2:[2,2] };
+                            const [l,m] = pair[preset] ?? [geometry.orbital.l, geometry.orbital.m];
+                            const mode = m === 0 && geometry.orbital.mode === 'imag' ? 'real' : geometry.orbital.mode;
+                            onChange({ orbital: { ...geometry.orbital, preset, l, m, mode } });
+                          }}>
+                            <option value="s">s</option><option value="p_z">p_z</option><option value="d_z2">d_z2</option><option value="d_xy">d_xy</option><option value="d_x2y2">d_x2y2</option><option value="custom">custom</option>
+                          </select>
+                        </label>
+                        <label className="block text-[10px] text-zinc-400">Mode
+                          <select className="mt-1 h-7 w-full rounded border border-zinc-700 bg-zinc-900 px-2 text-xs" value={geometry.orbital.mode} onChange={(e) => onChange({ orbital: { ...geometry.orbital, mode: e.target.value as typeof geometry.orbital.mode } })}>
+                            <option value="real">real</option><option value="modulus">modulus</option><option value="imag" disabled={geometry.orbital.m === 0}>imag{geometry.orbital.m === 0 ? " (requires m ≠ 0)" : ""}</option><option value="signed">signed (real)</option>
+                          </select>
+                        </label>
+                        {geometry.orbital.preset === 'custom' ? <div className="grid grid-cols-2 gap-1">
+                          <NumberField compact label="l" value={geometry.orbital.l} min={0} max={2} step={1} onChange={(v) => {
+                            const l = Math.round(v);
+                            const m = Math.max(-l, Math.min(l, geometry.orbital.m));
+                            const mode = m === 0 && geometry.orbital.mode === 'imag' ? 'real' : geometry.orbital.mode;
+                            onChange({ orbital: { ...geometry.orbital, l, m, mode } });
+                          }} />
+                          <NumberField compact label="m" value={geometry.orbital.m} min={-geometry.orbital.l} max={geometry.orbital.l} step={1} onChange={(v) => {
+                            const m = Math.round(v);
+                            const mode = m === 0 && geometry.orbital.mode === 'imag' ? 'real' : geometry.orbital.mode;
+                            onChange({ orbital: { ...geometry.orbital, m, mode } });
+                          }} />
+                        </div> : null}
+                        <NumberField compact label="Resolution" value={geometry.orbital.resolution} min={8} max={20} step={1} onChange={(v) => onChange({ orbital: { ...geometry.orbital, resolution: Math.round(v) } })} />
+                        <NumberField compact label="Radius" value={geometry.orbital.radius} min={0.1} max={10} step={0.1} onChange={(v) => onChange({ orbital: { ...geometry.orbital, radius: v } })} />
+                        <NumberField compact label="Threshold" value={geometry.orbital.threshold} min={0} max={0.4} step={0.01} onChange={(v) => onChange({ orbital: { ...geometry.orbital, threshold: v } })} />
+                        <p className="text-[9px] leading-snug text-zinc-500">Geometric analogy of spherical harmonics Y_lm. Not a physical simulation.</p>
                       </div>
                     ) : null}
                     {active && r.params.length > 0 ? (

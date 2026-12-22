@@ -74,7 +74,21 @@
     ".next-bakery-mcp4/types/**/*.ts",
     ".next-bakery-mcp4/dev/types/**/*.ts",
     ".next-bakery-mcp5/types/**/*.ts",
-    ".next-bakery-mcp5/dev/types/**/*.ts"
+    ".next-bakery-mcp5/dev/types/**/*.ts",
+    ".next-bakery-diagnostics/types/**/*.ts",
+    ".next-bakery-diagnostics/dev/types/**/*.ts",
+    ".next-bakery-local-diagnostics/types/**/*.ts",
+    ".next-bakery-local-diagnostics/dev/types/**/*.ts",
+    ".next-bakery-local-diagnostics2/types/**/*.ts",
+    ".next-bakery-local-diagnostics2/dev/types/**/*.ts",
+    ".next-bakery-magnetic-fix/types/**/*.ts",
+    ".next-bakery-magnetic-fix/dev/types/**/*.ts",
+    ".next-bakery-style-update/types/**/*.ts",
+    ".next-bakery-style-update/dev/types/**/*.ts",
+    ".next-bakery-togglefix/types/**/*.ts",
+    ".next-bakery-togglefix/dev/types/**/*.ts",
+    ".next-bakery-local-font/types/**/*.ts",
+    ".next-bakery-local-font/dev/types/**/*.ts"
   ],
   "exclude": [
     "node_modules"

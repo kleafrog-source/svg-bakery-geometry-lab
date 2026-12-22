@@ -10,10 +10,12 @@ interface PanelShellProps {
   side: 'left' | 'right';
   collapsed: boolean;
   onToggleCollapsed: (collapsed: boolean) => void;
+  widthMode: 'default' | 'half' | 'wide';
+  onSelectWidthMode: (mode: 'default' | 'half' | 'wide') => void;
   children: React.ReactNode;
 }
 
-export function PanelShell({ title, side, collapsed, onToggleCollapsed, children }: PanelShellProps) {
+export function PanelShell({ title, side, collapsed, onToggleCollapsed, widthMode, onSelectWidthMode, children }: PanelShellProps) {
   const CollapseIcon = side === 'left' ? PanelLeftClose : PanelRightClose;
   const ExpandIcon = side === 'left' ? PanelLeftOpen : PanelRightOpen;
   return (
@@ -31,15 +33,41 @@ export function PanelShell({ title, side, collapsed, onToggleCollapsed, children
           <span className="truncate text-xs font-semibold uppercase tracking-widest text-zinc-400">
             {title}
           </span>
-          <button
-            type="button"
-            onClick={() => onToggleCollapsed(true)}
-            title="Свернуть панель"
-            aria-label="Свернуть панель"
-            className="hidden text-zinc-500 transition-colors hover:text-zinc-200 lg:inline-flex"
-          >
-            <CollapseIcon className="h-4 w-4" />
-          </button>
+          <div className="hidden shrink-0 items-center gap-1 lg:flex">
+            <div className="flex items-center rounded border border-zinc-800 bg-zinc-950/70 p-0.5" role="group" aria-label="Ширина сайдбара">
+              {([
+                ['default', '1', 'Обычная ширина'],
+                ['half', '½', 'Сайдбар и превью по половине экрана'],
+                ['wide', '⅔', 'Сайдбар две трети экрана, превью одна треть'],
+              ] as const).map(([mode, label, description]) => (
+                <button
+                  key={mode}
+                  type="button"
+                  onClick={() => onSelectWidthMode(mode)}
+                  title={description}
+                  aria-label={description}
+                  aria-pressed={widthMode === mode}
+                  className={cn(
+                    'h-6 min-w-6 rounded px-1 text-[10px] font-semibold transition-colors',
+                    widthMode === mode
+                      ? 'bg-amber-400 text-zinc-950'
+                      : 'text-zinc-500 hover:bg-zinc-800 hover:text-zinc-200'
+                  )}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+            <button
+              type="button"
+              onClick={() => onToggleCollapsed(true)}
+              title="Свернуть панель"
+              aria-label="Свернуть панель"
+              className="inline-flex text-zinc-500 transition-colors hover:text-zinc-200"
+            >
+              <CollapseIcon className="h-4 w-4" />
+            </button>
+          </div>
         </div>
         <div className="min-h-0 flex-1 overflow-y-auto">{children}</div>
       </div>

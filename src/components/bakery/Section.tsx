@@ -50,7 +50,13 @@ export function SectionItem({
           {tip}
         </TooltipContent>
       </Tooltip>
-      <AccordionContent forceMount={forceMount ? true : undefined} className="pb-3 text-xs">{children}</AccordionContent>
+      <AccordionContent
+        forceMount={forceMount ? true : undefined}
+        className="pb-3 text-xs"
+        containerClassName={forceMount ? 'data-[state=closed]:hidden' : undefined}
+      >
+        {children}
+      </AccordionContent>
     </AccordionItem>
   );
 }

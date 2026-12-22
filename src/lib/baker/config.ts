@@ -12,6 +12,7 @@ import {
 } from '@/lib/renderer/shapeRegistry';
 import { shapeName } from '@/lib/renderer/shapeCatalog';
 import { STYLE_PRESETS, StylePreset, applyStylePreset } from '@/lib/baker/stylePresets';
+import { DEFAULT_ORBITAL_CONFIG, type OrbitalConfig } from '@/lib/renderer/magneticOrbital';
 
 export type EaseMode = 'linear' | 'smooth';
 export type FitMode = 'auto' | 'manual';
@@ -29,12 +30,6 @@ export interface PerDimConfig {
   slots: PerDimSlot[];
 }
 
-export interface GlowConfig {
-  enabled: boolean;
-  /** 1..20 -> stdDeviation фильтра feGaussianBlur. */
-  strength: number;
-}
-
 export interface GeometryConfig {
   /** Идентификатор из реестра фигур (совпадает с Python build_shape). */
   shape: string;
@@ -42,6 +37,7 @@ export interface GeometryConfig {
   dimension: number;
   /** Параметрические данные: ngon -> [N], duoprism -> [p, q]. */
   params: number[];
+  orbital: OrbitalConfig;
   /** Rotation planes [axis1, axis2]; composed in list order, one shared angle. */
   rotations: [number, number][];
   isometric: boolean;
@@ -99,12 +95,12 @@ export interface StyleConfig {
   background: {
     mode: BackgroundMode;
     color: string;
+    opacity: number;
     /** Percent of half the shorter icon side. */
     cornerRadiusPercent: number;
   };
   edge: { color: string; opacity: number; width: number };
   vertices: { show: boolean; color: string; opacity: number; width: number };
-  glow: GlowConfig;
   perDim: PerDimConfig;
   /** Static camera rotation of the whole figure (reference example parity). */
   cameraRotationDeg: number;
@@ -139,9 +135,10 @@ export function effectiveDimension(shape: string, dimension: number): number {
 export function shapeVertexEdgeCounts(
   shape: string,
   dimension: number,
-  params: number[] = []
+  params: number[] = [],
+  orbital?: OrbitalConfig
 ): { vertices: number; edges: number } {
-  return shapeCounts(shape, dimension, params);
+  return shapeCounts(shape, dimension, params, orbital);
 }
 
 /** Человекочитаемое имя фигуры для текущей размерности. */
@@ -166,6 +163,13 @@ export const bakeConfigSchema = z
       shape: shapeIdSchema,
       dimension: z.number().int().min(MIN_DIMENSION).max(MAX_DIMENSION),
       params: z.array(z.number().int().min(0).max(64)).max(4),
+      orbital: z.object({
+        preset: z.enum(['s', 'p_z', 'd_z2', 'd_xy', 'd_x2y2', 'custom']),
+        l: z.number().int().min(0).max(2), m: z.number().int().min(-2).max(2),
+        mode: z.enum(['modulus', 'real', 'imag', 'signed']),
+        resolution: z.number().int().min(8).max(20), radius: z.number().positive().max(10),
+        threshold: z.number().min(0).max(0.4),
+      }).default(DEFAULT_ORBITAL_CONFIG),
       rotations: z
         .array(z.tuple([z.number().int().min(0).max(9), z.number().int().min(0).max(9)]))
         .max(45),
@@ -204,6 +208,7 @@ export const bakeConfigSchema = z
       background: z.object({
         mode: z.enum(['solid', 'transparent']),
         color: z.string().regex(hexColor),
+        opacity: z.number().min(0).max(1).default(1),
         cornerRadiusPercent: z.number().min(0).max(50),
       }),
       edge: z.object({
@@ -216,10 +221,6 @@ export const bakeConfigSchema = z
         color: z.string().regex(hexColor),
         opacity: z.number().min(0.05).max(1),
         width: z.number().min(0.5).max(36),
-      }),
-      glow: z.object({
-        enabled: z.boolean(),
-        strength: z.number().min(1).max(20),
       }),
       perDim: z.object({
         enabled: z.boolean(),
@@ -239,6 +240,12 @@ export const bakeConfigSchema = z
       staticFallback: z.boolean(),
     }),
     filename: z.string().regex(slug),
+  })
+  .transform((cfg) => {
+    const pairs: Record<string, [number, number]> = { s: [0, 0], p_z: [1, 0], d_z2: [2, 0], d_xy: [2, 2], d_x2y2: [2, 2] };
+    const pair = pairs[cfg.geometry.orbital.preset];
+    if (pair) cfg.geometry.orbital = { ...cfg.geometry.orbital, l: pair[0], m: pair[1] };
+    return cfg;
   })
   .superRefine((cfg, ctx) => {
     const def = getShapeDef(cfg.geometry.shape);
@@ -273,11 +280,15 @@ export const bakeConfigSchema = z
         });
       }
     });
-    const counts = shapeVertexEdgeCounts(
-      cfg.geometry.shape,
-      cfg.geometry.dimension,
-      cfg.geometry.params
-    );
+    const orbital = cfg.geometry.orbital;
+    const invalidOrbitalNumbers = cfg.geometry.shape === 'magnetic-orbital' && Math.abs(orbital.m) > orbital.l;
+    if (invalidOrbitalNumbers) ctx.addIssue({ code: 'custom', path: ['geometry', 'orbital', 'm'], message: 'Magnetic quantum number must satisfy |m| ≤ l.' });
+    const invalidImaginaryZero = cfg.geometry.shape === 'magnetic-orbital' && orbital.mode === 'imag' && orbital.m === 0;
+    if (invalidImaginaryZero) ctx.addIssue({ code: 'custom', path: ['geometry', 'orbital', 'mode'], message: 'Imaginary part is identically zero for m=0.' });
+    const counts = invalidOrbitalNumbers || invalidImaginaryZero
+      ? { vertices: 0, edges: 0 }
+      : shapeVertexEdgeCounts(cfg.geometry.shape, cfg.geometry.dimension, cfg.geometry.params, orbital);
+    if (cfg.geometry.shape === 'magnetic-orbital' && cfg.geometry.dimension !== 3) ctx.addIssue({ code: 'custom', path: ['geometry', 'dimension'], message: 'Magnetic orbital is available in 3D only.' });
     if (cfg.style.capsule.show && cfg.style.capsule.vertexIndex >= counts.vertices) {
       ctx.addIssue({
         code: 'custom',
@@ -322,11 +333,7 @@ export const WARN_SVG_BYTES = 1.5 * 1024 * 1024;
 
 /** Conservative estimate of the baked SVG size in characters. */
 export function estimateSvgBytes(cfg: BakeConfig): number {
-  const { vertices, edges } = shapeVertexEdgeCounts(
-    cfg.geometry.shape,
-    cfg.geometry.dimension,
-    cfg.geometry.params
-  );
+  const { vertices, edges } = shapeVertexEdgeCounts(cfg.geometry.shape, cfg.geometry.dimension, cfg.geometry.params, cfg.geometry.orbital);
   const frames = cfg.timing.keyframes + 1;
   const p = cfg.optimization.precision;
   // "M-102.4 108.0L-89.6 12.3" style: ~2 numbers per endpoint
@@ -339,12 +346,10 @@ export function estimateSvgBytes(cfg: BakeConfig): number {
   const lodFactor = Math.max(0.05, cfg.optimization.edgePercent / 100);
   const perDimFactor = cfg.style.perDim.enabled ? 1.15 : 1;
   const minifyFactor = cfg.optimization.minify ? 0.9 : 1;
-  const glowFactor = cfg.style.glow.enabled ? 1.12 : 1;
   return Math.round(
     frames *
       (edges * lodFactor * edgeChars * perDimFactor + (showVerts ? vertices * vertChars : 0)) *
-      minifyFactor *
-      glowFactor +
+      minifyFactor +
       900
   );
 }
@@ -354,6 +359,7 @@ export const DEFAULT_CONFIG: BakeConfig = {
     shape: 'hypercube',
     dimension: 4,
     params: [],
+    orbital: { ...DEFAULT_ORBITAL_CONFIG },
     rotations: [
       [0, 1],
       [1, 2],
@@ -382,10 +388,9 @@ export const DEFAULT_CONFIG: BakeConfig = {
     minify: true,
   },
   style: {
-    background: { mode: 'solid', color: '#0B0F1A', cornerRadiusPercent: 25 },
-    edge: { color: '#64748B', opacity: 0.85, width: 2 },
+    background: { mode: 'solid', color: '#0B0F1A', opacity: 1, cornerRadiusPercent: 0 },
+    edge: { color: '#64748B', opacity: 1, width: 2 },
     vertices: { show: true, color: '#22D3EE', opacity: 1, width: 3 },
-    glow: { enabled: false, strength: 4 },
     perDim: {
       enabled: false,
       slots: applyStylePreset(STYLE_PRESETS[0]).perDim.slots,
@@ -410,7 +415,6 @@ function cloneConfig<T>(v: T): T {
  * Чистые базовые значения для полного сброса (Reset All / «Создать новый»).
  * Обязательные инварианты сброса:
  *  - все прозрачности линий (глобально и в каждом слоте 1D–10D) строго 1;
- *  - свечение (glow) выключено.
  * Остальное — чистые базовые значения DEFAULT_CONFIG.
  */
 export function cleanDefaults(): BakeConfig {
@@ -421,7 +425,6 @@ export function cleanDefaults(): BakeConfig {
     ...base.style.perDim,
     slots: base.style.perDim.slots.map((slot) => ({ ...slot, opacity: 1 })),
   };
-  base.style.glow = { ...base.style.glow, enabled: false };
   return base;
 }
 
@@ -488,8 +491,8 @@ export const PRESETS: Preset[] = [
       ],
       { width: 128, height: 128, centerX: 60, centerY: 66, paddingPercent: 10 },
       { durationSeconds: 12, keyframes: 8, easing: 'smooth' },
-      { color: '#4B5563', opacity: 0.6, width: 2 },
-      { color: '#22D3EE', opacity: 0.9, width: 3 },
+      { color: '#4B5563', opacity: 1, width: 2 },
+      { color: '#22D3EE', opacity: 1, width: 3 },
       { color: '#0B0F1A' },
       'hypercube-4d-icon.svg',
       '4D Hypercube Animation',
@@ -533,7 +536,7 @@ export const PRESETS: Preset[] = [
       ],
       {},
       { durationSeconds: 16, keyframes: 24 },
-      { color: '#3F4658', opacity: 0.8, width: 1.5 },
+      { color: '#3F4658', opacity: 1, width: 1.5 },
       { color: '#2DD4BF', opacity: 1, width: 2.5 },
       { color: '#0B0F1A' },
       'penteract-5d.svg',
@@ -555,8 +558,8 @@ export const PRESETS: Preset[] = [
       ],
       {},
       { durationSeconds: 20, keyframes: 16 },
-      { color: '#8D99AE', opacity: 0.75, width: 1 },
-      { color: '#EF476F', opacity: 0.9, width: 1.6 },
+      { color: '#8D99AE', opacity: 1, width: 1 },
+      { color: '#EF476F', opacity: 1, width: 1.6 },
       { color: '#09090F' },
       'cell-120.svg',
       'Rotating 120-cell',
@@ -579,8 +582,8 @@ export const PRESETS: Preset[] = [
       ],
       {},
       { durationSeconds: 24, keyframes: 12 },
-      { color: '#7F8C8D', opacity: 0.65, width: 0.7 },
-      { color: '#F4D06F', opacity: 0.9, width: 1.4 },
+      { color: '#7F8C8D', opacity: 1, width: 0.7 },
+      { color: '#F4D06F', opacity: 1, width: 1.4 },
       { color: '#07070A' },
       'gosset-421.svg',
       'Rotating 4_21 polytope',
@@ -601,7 +604,7 @@ export const PRESETS: Preset[] = [
       ],
       { width: 256, height: 256, centerX: 128, centerY: 128 },
       { durationSeconds: 10, keyframes: 24, easing: 'smooth' },
-      { color: '#94A3B8', opacity: 0.9, width: 1.8 },
+      { color: '#94A3B8', opacity: 1, width: 1.8 },
       { color: '#38BDF8', opacity: 1, width: 2.6 },
       { color: '#0B0F1A' },
       'duoprism-5-5.svg',

@@ -82,11 +82,41 @@ function downloadText(filename: string, text: string, mime: string) {
   URL.revokeObjectURL(url);
 }
 
+const BAKE_DEBUG_STORAGE_KEY = 'svg-bakery-bake-debug-v1';
+const BAKE_DEBUG_MAX_ENTRIES = 80;
+
+interface BakeDebugEntry {
+  at: string;
+  stage: string;
+  run: boolean;
+  ok: boolean;
+  config: BakeConfig;
+  error?: string;
+  httpStatus?: number;
+  execution?: BakeExecutionInfo;
+  report?: BakeResponse['report'];
+}
+
+function saveBakeDebugEntry(entry: BakeDebugEntry) {
+  try {
+    const raw = window.localStorage.getItem(BAKE_DEBUG_STORAGE_KEY);
+    const previous = raw ? JSON.parse(raw) as BakeDebugEntry[] : [];
+    const entries = Array.isArray(previous) ? previous : [];
+    window.localStorage.setItem(BAKE_DEBUG_STORAGE_KEY, JSON.stringify([...entries, entry].slice(-BAKE_DEBUG_MAX_ENTRIES)));
+  } catch {
+    // Diagnostics must never interrupt a bake or replace its actual error.
+  }
+}
+
 const GRID_TEMPLATES: Record<string, string> = {
   both: 'lg:grid-cols-[minmax(300px,340px)_minmax(0,1fr)_minmax(320px,380px)]',
   left: 'lg:grid-cols-[3rem_minmax(0,1fr)_minmax(320px,380px)]',
   right: 'lg:grid-cols-[minmax(300px,340px)_minmax(0,1fr)_3rem]',
   none: 'lg:grid-cols-[3rem_minmax(0,1fr)_3rem]',
+  leftHalf: 'lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_3rem]',
+  leftWide: 'lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_3rem]',
+  rightHalf: 'lg:grid-cols-[3rem_minmax(0,1fr)_minmax(0,1fr)]',
+  rightWide: 'lg:grid-cols-[3rem_minmax(0,1fr)_minmax(0,2fr)]',
 };
 
 const GLOBAL_CSS = `
@@ -95,6 +125,11 @@ const GLOBAL_CSS = `
 *::-webkit-scrollbar-thumb { background: #3f3f46; border-radius: 999px; }
 *::-webkit-scrollbar-thumb:hover { background: #52525b; }
 * { scrollbar-width: thin; scrollbar-color: #3f3f46 transparent; }
+.chat-composer-scrollbar { scrollbar-width: auto; scrollbar-color: #71717a #18181b; }
+.chat-composer-scrollbar::-webkit-scrollbar { width: 10px; }
+.chat-composer-scrollbar::-webkit-scrollbar-track { background: #18181b; border-radius: 6px; }
+.chat-composer-scrollbar::-webkit-scrollbar-thumb { background: #71717a; border: 2px solid #18181b; border-radius: 6px; }
+.chat-composer-scrollbar::-webkit-scrollbar-thumb:hover { background: #a1a1aa; }
 @keyframes bakery-flash {
   0% { box-shadow: 0 0 0 0 rgba(251,191,36,0); }
   20% { box-shadow: 0 0 0 3px rgba(251,191,36,0.55); }
@@ -127,6 +162,7 @@ export default function BakeryPage() {
   const [activeStep, setActiveStep] = React.useState<string>('shape');
   const [leftCollapsed, setLeftCollapsed] = React.useState(false);
   const [rightCollapsed, setRightCollapsed] = React.useState(false);
+  const [sidebarLayout, setSidebarLayout] = React.useState<'dual' | 'leftHalf' | 'leftWide' | 'rightHalf' | 'rightWide'>('dual');
   const [leftOpen, setLeftOpen] = React.useState<string[]>([
     'section-shape',
     'section-rotation',
@@ -176,7 +212,9 @@ export default function BakeryPage() {
         if (cancelled) return;
         seenRevisionRef.current = snap.revision;
         if (snap.origin === 'agent' && snap.revision > 0) {
-          setConfig(snap.config);
+          const parsed = bakeConfigSchema.safeParse(snap.config);
+          if (!parsed.success) return;
+          setConfig(parsed.data as BakeConfig);
           setActiveBakePresetId(null);
           toast({
             title: 'Применена конфигурация агента',
@@ -198,6 +236,7 @@ export default function BakeryPage() {
       window.clearTimeout(pushTimerRef.current);
     }
     pushTimerRef.current = window.setTimeout(() => {
+      saveBakeDebugEntry({ at: new Date().toISOString(), stage: 'config-snapshot', run: false, ok: true, config: clone(config) });
       fetch('/api/workspace', {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
@@ -215,6 +254,38 @@ export default function BakeryPage() {
       if (pushTimerRef.current !== null) {
         window.clearTimeout(pushTimerRef.current);
       }
+    };
+  }, [config]);
+
+  React.useEffect(() => {
+    const onError = (event: ErrorEvent) => {
+      const location = event.filename ? ` (${event.filename}:${event.lineno}:${event.colno})` : '';
+      saveBakeDebugEntry({
+        at: new Date().toISOString(),
+        stage: 'client-error',
+        run: false,
+        ok: false,
+        config: clone(config),
+        error: `${event.message || 'Client-side error'}${location}`.slice(0, 4_000),
+      });
+    };
+    const onUnhandledRejection = (event: PromiseRejectionEvent) => {
+      const reason = event.reason instanceof Error ? `${event.reason.name}: ${event.reason.message}` : String(event.reason);
+      saveBakeDebugEntry({
+        at: new Date().toISOString(),
+        stage: 'client-unhandled-rejection',
+        run: false,
+        ok: false,
+        config: clone(config),
+        error: reason.slice(0, 4_000),
+      });
+    };
+
+    window.addEventListener('error', onError);
+    window.addEventListener('unhandledrejection', onUnhandledRejection);
+    return () => {
+      window.removeEventListener('error', onError);
+      window.removeEventListener('unhandledrejection', onUnhandledRejection);
     };
   }, [config]);
 
@@ -251,9 +322,10 @@ export default function BakeryPage() {
       shapeVertexEdgeCounts(
         config.geometry.shape,
         config.geometry.dimension,
-        config.geometry.params
+        config.geometry.params,
+        config.geometry.orbital
       ),
-    [config.geometry.shape, config.geometry.dimension, config.geometry.params]
+    [config.geometry.shape, config.geometry.dimension, config.geometry.params, config.geometry.orbital]
   );
 
   const lodEdges = React.useMemo(() => {
@@ -261,7 +333,8 @@ export default function BakeryPage() {
       const shape = getShape(
         config.geometry.shape,
         config.geometry.dimension,
-        config.geometry.params
+        config.geometry.params,
+        config.geometry.orbital
       );
       return subsampleEdges(shape.connections, config.optimization.edgePercent).length;
     } catch {
@@ -298,7 +371,16 @@ export default function BakeryPage() {
   };
 
   const patchIcon = (patch: Partial<IconConfig>) => {
-    setConfig((prev) => ({ ...prev, icon: { ...prev.icon, ...patch } }));
+    setConfig((prev) => {
+      const icon = { ...prev.icon, ...patch };
+      if (patch.width !== undefined && patch.centerX === undefined) {
+        icon.centerX = Math.round(patch.width / 2);
+      }
+      if (patch.height !== undefined && patch.centerY === undefined) {
+        icon.centerY = Math.round(patch.height / 2);
+      }
+      return { ...prev, icon };
+    });
     setActiveBakePresetId(null);
   };
   const patchTiming = (patch: Partial<TimingConfig>) => {
@@ -331,6 +413,16 @@ export default function BakeryPage() {
     const dimension = Math.max(dmin, Math.min(dmax, config.geometry.dimension));
     const params = (def.params ?? []).map((p) => p.default);
     patchGeometry({ shape: id, dimension, params });
+    if (id === 'magnetic-orbital') {
+      setConfig((prev) => ({
+        ...prev,
+        access: {
+          ...prev.access,
+          title: 'Magnetic orbital — geometric analogy',
+          desc: 'A deterministic 3D graph based on spherical harmonics Y_lm. Not a physical simulation of magnetic tomography or quantum orbitals.',
+        },
+      }));
+    }
   };
 
   const applyBakePreset = (id: string) => {
@@ -354,7 +446,6 @@ export default function BakeryPage() {
         background: { ...prev.style.background, ...applied.background },
         edge: { ...applied.edge },
         vertices: { ...applied.vertices },
-        glow: { ...applied.glow },
         perDim: { ...prev.style.perDim, slots: applied.perDim.slots },
       },
     }));
@@ -380,7 +471,7 @@ export default function BakeryPage() {
     toast({
       title: opts.unbindGallery ? 'Создана новая сцена' : 'Все настройки сброшены',
       description:
-        'Прозрачности линий = 1 (глобально и по измерениям), свечение выключено, все секции — базовые значения.',
+        'Прозрачности линий и вершин = 1, непрозрачность фона = 1, скругление фона = 0; все секции — базовые значения.',
     });
   };
 
@@ -430,7 +521,7 @@ export default function BakeryPage() {
         });
         return;
       }
-      setConfig(item.config);
+      setConfig(parsed.data as BakeConfig);
       setActiveBakePresetId(null);
       setLastPresetId(null);
       setResult(null);
@@ -620,7 +711,7 @@ export default function BakeryPage() {
         });
         return;
       }
-      setConfig(snap.config);
+      setConfig(parsed.data as BakeConfig);
       clearShapeCache();
       setRefreshKey((key) => key + 1);
       setActiveBakePresetId(null);
@@ -643,9 +734,23 @@ export default function BakeryPage() {
   // -------------------------------- выпечка ------------------------------------
 
   const runBake = async (run: boolean) => {
-    const parsed = bakeConfigSchema.safeParse(config);
+    const snapshot = clone(config);
+    const generatedName = (config.access.title || shapeTitle(config.geometry.shape, config.geometry.dimension))
+      .toLowerCase()
+      .normalize('NFKD')
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-+|-+$/g, '')
+      .slice(0, 48)
+      .replace(/-+$/g, '') || 'svg-bakery-export';
+    if (!snapshot.filename.trim()) snapshot.filename = `${generatedName}.svg`;
+    if (snapshot.filename !== config.filename) setConfig((prev) => ({ ...prev, filename: snapshot.filename }));
+    const startedAt = new Date().toISOString();
+    let debugStage = 'client-validation';
+    let debugStatus: number | undefined;
+    const parsed = bakeConfigSchema.safeParse(snapshot);
     if (!parsed.success) {
       const issue = parsed.error.issues[0];
+      saveBakeDebugEntry({ at: startedAt, stage: debugStage, run, ok: false, config: snapshot, error: `${issue.path.join('.') || 'config'}: ${issue.message}` });
       toast({
         title: 'Конфигурация некорректна',
         description: `${issue.path.join('.') || 'config'}: ${issue.message}`,
@@ -654,6 +759,7 @@ export default function BakeryPage() {
       return;
     }
     if (run && tooBig) {
+      saveBakeDebugEntry({ at: startedAt, stage: 'size-limit', run, ok: false, config: snapshot, error: `Estimated SVG size ${(estimate / 1024 / 1024).toFixed(1)} MB exceeds limit.` });
       toast({
         title: 'Слишком большой SVG',
         description: `Оценка ~${(estimate / 1024 / 1024).toFixed(1)} МБ превышает лимит ${
@@ -666,22 +772,27 @@ export default function BakeryPage() {
     const setter = run ? setBaking : setGenerating;
     setter(true);
     try {
+      debugStage = 'workspace-sync';
       // Синхронизируем серверное состояние воркспейса перед выпечкой,
       // чтобы MCP-агент видел именно то, что запекаем.
       await fetch('/api/workspace', {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ config }),
+        body: JSON.stringify({ config: snapshot }),
       }).catch(() => undefined);
 
+      debugStage = 'bake-request';
       const res = await fetch('/api/bake', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ config, run }),
+        body: JSON.stringify({ config: snapshot, run }),
       });
+      debugStatus = res.status;
+      debugStage = 'bake-response';
       const data = (await res.json()) as BakeResponse & {
         issues?: { path: string; message: string }[];
       };
+      saveBakeDebugEntry({ at: startedAt, stage: debugStage, run, ok: res.ok && (!run || Boolean(data.executed && data.report?.ok)), config: snapshot, ...(data.error || data.execution?.error ? { error: data.error ?? data.execution?.error } : {}), httpStatus: res.status, ...(data.execution ? { execution: data.execution } : {}), ...(data.report ? { report: data.report } : {}) });
       if (!res.ok) {
         toast({
           title: 'Ошибка',
@@ -717,6 +828,7 @@ export default function BakeryPage() {
         toast({ title: 'Python-скрипт сгенерирован', description: 'Доступен для скачивания (.py).' });
       }
     } catch (err) {
+      saveBakeDebugEntry({ at: startedAt, stage: debugStage, run, ok: false, config: snapshot, error: `${err instanceof Error ? err.name + ': ' : ''}${err instanceof Error ? err.message : String(err)}`, ...(debugStatus ? { httpStatus: debugStatus } : {}) });
       toast({
         title: 'Сетевая ошибка',
         description: err instanceof Error ? err.message : String(err),
@@ -738,6 +850,28 @@ export default function BakeryPage() {
     }
     downloadText(config.filename, result.svg, 'image/svg+xml');
     toast({ title: 'Файл сохранён', description: config.filename });
+  };
+
+  const downloadBakeDiagnostics = async () => {
+    try {
+      const entries = JSON.parse(window.localStorage.getItem(BAKE_DEBUG_STORAGE_KEY) ?? '[]') as BakeDebugEntry[];
+      const payload = {
+        schemaVersion: 1,
+        exportedAt: new Date().toISOString(),
+        note: 'Local SVG Bakery configuration and bake diagnostics. Provider credentials and chat content are excluded.',
+        entries,
+      };
+      const response = await fetch('/api/diagnostics', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      const saved = await response.json() as { ok?: boolean; filename?: string; error?: string; entries?: number };
+      if (!response.ok || !saved.ok || !saved.filename) throw new Error(saved.error ?? `HTTP ${response.status}`);
+      toast({ title: 'Диагностика сохранена', description: `${saved.entries} записей · local-diagnostics/${saved.filename}` });
+    } catch (err) {
+      toast({ title: 'Не удалось сохранить диагностику', description: err instanceof Error ? err.message : String(err), variant: 'destructive' });
+    }
   };
 
   const downloadPython = async () => {
@@ -794,8 +928,9 @@ export default function BakeryPage() {
 
   const focusStep = (step: StepDef) => {
     setActiveStep(step.id);
-    if (step.sidebar === 'left') setLeftCollapsed(false);
-    else setRightCollapsed(false);
+    setSidebarLayout('dual');
+    setLeftCollapsed(false);
+    setRightCollapsed(false);
     step.sectionIds.forEach((sid) => {
       if (step.sidebar === 'left') {
         setLeftOpen((prev) => (prev.includes(sid) ? prev : [...prev, sid]));
@@ -806,6 +941,25 @@ export default function BakeryPage() {
     if (step.id === 'ai-chat' || step.id === 'ai-tools') window.dispatchEvent(new CustomEvent('svg-bakery-focus', { detail: step.id }));
     if (step.id === 'ai-pipelines') window.dispatchEvent(new CustomEvent('svg-bakery-focus', { detail: step.id }));
     setPendingFocus(step.sectionIds[0]);
+  };
+
+  const selectSidebarWidth = (side: 'left' | 'right', mode: 'default' | 'half' | 'wide') => {
+    if (mode === 'default') {
+      setSidebarLayout('dual');
+      setLeftCollapsed(false);
+      setRightCollapsed(false);
+      return;
+    }
+    const layout = `${side}${mode === 'half' ? 'Half' : 'Wide'}` as 'leftHalf' | 'leftWide' | 'rightHalf' | 'rightWide';
+    setSidebarLayout(layout);
+    setLeftCollapsed(side === 'right');
+    setRightCollapsed(side === 'left');
+  };
+
+  const toggleSidebarCollapsed = (side: 'left' | 'right', collapsed: boolean) => {
+    setSidebarLayout('dual');
+    if (side === 'left') setLeftCollapsed(collapsed);
+    else setRightCollapsed(collapsed);
   };
 
   React.useEffect(() => {
@@ -822,7 +976,9 @@ export default function BakeryPage() {
     return () => window.clearTimeout(timer);
   }, [pendingFocus]);
 
-  const gridKey = leftCollapsed && rightCollapsed ? 'none' : leftCollapsed ? 'left' : rightCollapsed ? 'right' : 'both';
+  const gridKey = sidebarLayout !== 'dual'
+    ? sidebarLayout
+    : leftCollapsed && rightCollapsed ? 'none' : leftCollapsed ? 'left' : rightCollapsed ? 'right' : 'both';
 
   return (
     <div className="flex min-h-screen flex-col bg-zinc-950 text-zinc-100 lg:h-dvh lg:overflow-hidden">
@@ -958,6 +1114,16 @@ export default function BakeryPage() {
             <Button
               variant="outline"
               size="sm"
+              className="h-8 border-zinc-700 bg-zinc-900/60 text-xs text-zinc-300 hover:border-zinc-500"
+              onClick={downloadBakeDiagnostics}
+              title="Скачать последние снимки настроек и результаты выпечки без ключей AI"
+            >
+              <FileCode2 className="h-3.5 w-3.5" />
+              <span className="hidden lg:inline">Диагностика</span>
+            </Button>
+            <Button
+              variant="outline"
+              size="sm"
               className={cn(
                 'h-8 border-zinc-700 bg-zinc-900/60 text-xs text-zinc-300 hover:border-zinc-500',
                 agentPending && 'border-amber-400/60 text-amber-300'
@@ -978,7 +1144,7 @@ export default function BakeryPage() {
               size="sm"
               className="h-8 border-zinc-700 bg-zinc-900/60 text-xs text-zinc-300 hover:border-zinc-500"
               onClick={() => resetAll({ unbindGallery: false })}
-              title="Сбросить все 5 секций к базовым значениям (прозрачности линий = 1, свечение off)"
+              title="Сбросить все 5 секций к базовым значениям (прозрачности = 1, скругление фона = 0)"
             >
               <RotateCcw className="h-3.5 w-3.5" />
               <span className="hidden sm:inline">Сбросить всё</span>
@@ -1014,7 +1180,9 @@ export default function BakeryPage() {
             title="Сцена и AI"
             side="left"
             collapsed={leftCollapsed}
-            onToggleCollapsed={setLeftCollapsed}
+            onToggleCollapsed={(collapsed) => toggleSidebarCollapsed('left', collapsed)}
+            widthMode={sidebarLayout === 'leftHalf' ? 'half' : sidebarLayout === 'leftWide' ? 'wide' : 'default'}
+            onSelectWidthMode={(mode) => selectSidebarWidth('left', mode)}
           >
             <Accordion type="multiple" value={leftOpen} onValueChange={setLeftOpen}>
               <SectionItem
@@ -1069,14 +1237,16 @@ export default function BakeryPage() {
             title="Настройки и пайплайны"
             side="right"
             collapsed={rightCollapsed}
-            onToggleCollapsed={setRightCollapsed}
+            onToggleCollapsed={(collapsed) => toggleSidebarCollapsed('right', collapsed)}
+            widthMode={sidebarLayout === 'rightHalf' ? 'half' : sidebarLayout === 'rightWide' ? 'wide' : 'default'}
+            onSelectWidthMode={(mode) => selectSidebarWidth('right', mode)}
           >
             <Accordion type="multiple" value={rightOpen} onValueChange={setRightOpen}>
               <SectionItem
                 id="section-style"
                 title="Стиль"
                 tone="violet"
-                tip="Внешний вид иконки: линии, вершины, фон, свечение. При сплошном фоне прозрачность заранее смешивается с фоном (opacity-baking), при прозрачном — остаётся атрибутами opacity."
+                tip="Внешний вид иконки: линии, вершины и фон. Прозрачность фона доступна в сплошном режиме; прозрачность линий сохраняется в SVG-атрибутах."
               >
                 <StyleSection
                   style={config.style}

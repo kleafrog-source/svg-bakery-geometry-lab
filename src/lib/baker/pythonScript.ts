@@ -47,6 +47,7 @@ export interface PythonConfig {
     shape: string;
     dimension: number;
     params: number[];
+    orbital: { preset: string; l: number; m: number; mode: string; resolution: number; radius: number; threshold: number };
     rotations: number[][];
     isometric: boolean;
     distance: number;
@@ -70,10 +71,9 @@ export interface PythonConfig {
     minify: boolean;
   };
   style: {
-    background: { mode: string; color: string; corner_radius_percent: number };
+    background: { mode: string; color: string; opacity: number; corner_radius_percent: number };
     edge: { color: string; opacity: number; width: number };
     vertices: { show: boolean; color: string; opacity: number; width: number };
-    glow: { enabled: boolean; strength: number };
     per_dim: { enabled: boolean; slots: { color: string; width: number; opacity: number }[] };
     camera_rotation_deg: number;
     capsule: { show: boolean; vertex_index: number; radius: number; color: string };
@@ -89,6 +89,7 @@ export function toPythonConfig(cfg: BakeConfig): PythonConfig {
       shape: cfg.geometry.shape,
       dimension: cfg.geometry.dimension,
       params: cfg.geometry.params.map((p) => Math.round(p)),
+      orbital: { ...cfg.geometry.orbital },
       rotations: cfg.geometry.rotations.map(([a, b]) => [a, b]),
       isometric: cfg.geometry.isometric,
       distance: cfg.geometry.distance,
@@ -119,11 +120,11 @@ export function toPythonConfig(cfg: BakeConfig): PythonConfig {
       background: {
         mode: cfg.style.background.mode,
         color: cfg.style.background.color,
+        opacity: cfg.style.background.opacity,
         corner_radius_percent: cfg.style.background.cornerRadiusPercent,
       },
       edge: { ...cfg.style.edge },
       vertices: { ...cfg.style.vertices },
-      glow: { ...cfg.style.glow },
       per_dim: {
         enabled: cfg.style.perDim.enabled,
         slots: cfg.style.perDim.slots.map((s) => ({ ...s })),
@@ -151,7 +152,7 @@ function planeLabel([a, b]: [number, number]): string {
 
 function summaryLines(cfg: BakeConfig): string[] {
   const g = cfg.geometry;
-  const counts = shapeVertexEdgeCounts(g.shape, g.dimension, g.params);
+  const counts = shapeVertexEdgeCounts(g.shape, g.dimension, g.params, g.orbital);
   const dim = effectiveDimension(g.shape, g.dimension);
   const title = shapeTitle(g.shape, g.dimension);
   const planes = g.rotations.length
@@ -192,7 +193,6 @@ function summaryLines(cfg: BakeConfig): string[] {
     '  style      : background ' + bg + ', camera ' +
       cfg.style.cameraRotationDeg + ' deg' +
       (cfg.style.perDim.enabled ? ', per-dimension styling' : '') +
-      (cfg.style.glow.enabled ? ', glow filter' : '') +
       (cfg.access.staticFallback ? ', static fallback enabled' : ''),
     '  optimize   : ' + opt,
   ];

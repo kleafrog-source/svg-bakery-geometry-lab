@@ -11,6 +11,7 @@
 // (вершины/рёбра регулярных политоп).
 // ============================================================================
 import { Point, Shape } from '@/lib/renderer/types';
+import { buildMagneticOrbital, DEFAULT_ORBITAL_CONFIG, type OrbitalConfig } from '@/lib/renderer/magneticOrbital';
 
 export type ShapeCategory = 'families' | 'regular' | 'composite' | 'legacy';
 
@@ -863,6 +864,7 @@ export const SHAPE_REGISTRY: ShapeDef[] = [
   { id: 'simplex', category: 'families', dimRange: [1, 10], build: (d) => simplex(d) },
   { id: 'orthoplex', category: 'families', dimRange: [1, 10], build: (d) => orthoplex(d) },
   { id: 'hypersphere', category: 'families', dimRange: [1, 10], build: (d) => hypersphere(d) },
+  { id: 'magnetic-orbital', category: 'regular', dimRange: [3, 3], build: () => buildMagneticOrbital(DEFAULT_ORBITAL_CONFIG) },
   // ---- Category 2: regular polygons / platonic / polychora ----
   { id: 'polygon5', category: 'regular', dimRange: [2, 2], build: () => polygon(5) },
   { id: 'polygon6', category: 'regular', dimRange: [2, 2], build: () => polygon(6) },
@@ -980,22 +982,22 @@ export function listShapeIds(): string[] {
 const SHAPE_CACHE = new Map<string, Shape>();
 const CACHE_CAP = 48;
 
-function shapeKey(id: string, dim: number, params: number[]): string {
-  return `${id}|${dim}|${params.join(',')}`;
+function shapeKey(id: string, dim: number, params: number[], orbital?: OrbitalConfig): string {
+  return `${id}|${dim}|${params.join(',')}|${orbital ? JSON.stringify(orbital) : ''}`;
 }
 
 /** Builds (or returns cached) geometry. Params default when omitted. */
-export function getShape(id: string, dim: number, params: number[] = []): Shape {
+export function getShape(id: string, dim: number, params: number[] = [], orbital?: OrbitalConfig): Shape {
   const def = REGISTRY_MAP.get(id);
   if (!def) throw new Error(`unknown shape id: ${id}`);
   const [dmin, dmax] = def.dimRange;
   const d = Math.max(dmin, Math.min(dmax, Math.round(dim)));
   const spec = def.params ?? [];
   const normParams = spec.map((s, i) => clampInt(params[i] ?? s.default, s.min, s.max));
-  const key = shapeKey(id, d, normParams);
+  const key = shapeKey(id, d, normParams, orbital);
   const hit = SHAPE_CACHE.get(key);
   if (hit) return hit;
-  const shape = def.build(d, normParams);
+  const shape = id === 'magnetic-orbital' ? buildMagneticOrbital(orbital ?? DEFAULT_ORBITAL_CONFIG) : def.build(d, normParams);
   if (SHAPE_CACHE.size >= CACHE_CAP) {
     const first = SHAPE_CACHE.keys().next().value;
     if (first !== undefined) SHAPE_CACHE.delete(first);
@@ -1017,8 +1019,8 @@ export function effectiveShapeDimension(id: string, dim: number): number {
 }
 
 /** Vertex/edge counts (builds once, cached). */
-export function shapeCounts(id: string, dim: number, params: number[] = []): { vertices: number; edges: number } {
-  const s = getShape(id, dim, params);
+export function shapeCounts(id: string, dim: number, params: number[] = [], orbital?: OrbitalConfig): { vertices: number; edges: number } {
+  const s = getShape(id, dim, params, orbital);
   return { vertices: s.vertices.length, edges: s.connections.length };
 }
 
