@@ -8,6 +8,8 @@ import {
   shapeVertexEdgeCounts,
 } from '@/lib/baker/config';
 import { PYTHON_ENGINE } from '@/lib/baker/pythonEngine';
+import { getPolarityPalette } from '@/lib/renderer/polarityStyle';
+import type { OrbitalConfig } from '@/lib/renderer/magneticOrbital';
 
 /** Serializes a plain JS value as a Python literal (True/False/None aware). */
 function pyLiteral(v: unknown, indent = 0): string {
@@ -47,7 +49,7 @@ export interface PythonConfig {
     shape: string;
     dimension: number;
     params: number[];
-    orbital: { preset: string; l: number; m: number; mode: string; resolution: number; radius: number; threshold: number };
+    orbital: OrbitalConfig;
     rotations: number[][];
     isometric: boolean;
     distance: number;
@@ -75,6 +77,8 @@ export interface PythonConfig {
     edge: { color: string; opacity: number; width: number };
     vertices: { show: boolean; color: string; opacity: number; width: number };
     per_dim: { enabled: boolean; slots: { color: string; width: number; opacity: number }[] };
+    polarity_theme: string;
+    polarity_palette: ReturnType<typeof getPolarityPalette>;
     camera_rotation_deg: number;
     capsule: { show: boolean; vertex_index: number; radius: number; color: string };
   };
@@ -89,7 +93,7 @@ export function toPythonConfig(cfg: BakeConfig): PythonConfig {
       shape: cfg.geometry.shape,
       dimension: cfg.geometry.dimension,
       params: cfg.geometry.params.map((p) => Math.round(p)),
-      orbital: { ...cfg.geometry.orbital },
+      orbital: { ...cfg.geometry.orbital, dimension: cfg.geometry.dimension },
       rotations: cfg.geometry.rotations.map(([a, b]) => [a, b]),
       isometric: cfg.geometry.isometric,
       distance: cfg.geometry.distance,
@@ -129,6 +133,8 @@ export function toPythonConfig(cfg: BakeConfig): PythonConfig {
         enabled: cfg.style.perDim.enabled,
         slots: cfg.style.perDim.slots.map((s) => ({ ...s })),
       },
+      polarity_theme: cfg.style.polarityTheme,
+      polarity_palette: getPolarityPalette(cfg.style.polarityTheme),
       camera_rotation_deg: cfg.style.cameraRotationDeg,
       capsule: {
         show: cfg.style.capsule.show,

@@ -28,12 +28,12 @@ SPHERE_SAMPLES = {
 
 FAMILY_RANGES = {
     "hypercube": (1, 10), "simplex": (1, 10), "orthoplex": (1, 10),
-    "hypersphere": (1, 10), "pyramid": (3, 10),
+    "hypersphere": (1, 10), "pyramid": (3, 10), "magnetic-orbital": (3, 10),
 }
 
 FIXED_DIMS = {
     "polygon5": 2, "polygon6": 2, "polygon7": 2, "polygon8": 2, "ngon": 2,
-    "dodecahedron": 3, "icosahedron": 3, "torus3d": 3, "magnetic-orbital": 3,
+    "dodecahedron": 3, "icosahedron": 3, "torus3d": 3,
     "triangularPrism": 3, "hexagonalPrism": 3,
     "cell24": 4, "cell600": 4, "cell120": 4,
     "prismTet": 4, "prismOct": 4, "prismDodeca": 4, "prismIco": 4,
@@ -768,52 +768,79 @@ def _legendre(l, m, x):
 
 def build_magnetic_orbital(cfg):
     preset = cfg.get("preset", "s"); mode = cfg.get("mode", "real")
-    l = int(cfg.get("l", 0)); m = int(cfg.get("m", 0))
-    pairs = {"s": (0,0), "p_z": (1,0), "d_z2": (2,0), "d_xy": (2,2), "d_x2y2": (2,2)}
-    if preset in pairs: l, m = pairs[preset]
+    defaults = {"s": (0,0), "p_z": (1,0), "d_z2": (2,0), "d_xy": (2,2), "d_x2y2": (2,2)}
+    preset_values = {
+        "salcuni-axial": {"family":"hall-dipole","l":2,"m":0,"sensorTilt":0,"threshold":0.18,"mode":"signed","shellCount":1},
+        "salcuni-tilted-45": {"family":"hall-dipole","l":2,"m":0,"sensorTilt":45,"threshold":0.22,"mode":"signed","shellCount":1},
+        "salcuni-transverse": {"family":"hall-dipole","l":1,"m":0,"sensorTilt":90,"threshold":0.20,"mode":"signed","shellCount":1},
+        "ct-multilayer": {"family":"hall-dipole","l":2,"m":0,"sensorTilt":0,"threshold":0.15,"mode":"signed","shellCount":2},
+        "f-octupole": {"family":"harmonic","l":3,"m":2,"sensorTilt":0,"threshold":0.25,"mode":"signed","shellCount":1},
+    }
+    if preset in preset_values:
+        for key, value in preset_values[preset].items(): cfg[key] = value
+    if preset in defaults: cfg["l"], cfg["m"] = defaults[preset]
+    dimension = int(cfg.get("dimension", 3)); family = cfg.get("family", "harmonic")
+    l = int(cfg.get("l", 0)); m = int(cfg.get("m", 0)); tilt = float(cfg.get("sensorTilt", 0.0))
     resolution = int(cfg.get("resolution", 16)); radius = float(cfg.get("radius", 1.0)); threshold = float(cfg.get("threshold", 0.0))
+    topology = cfg.get("topology", "grid"); shell_count = int(cfg.get("shellCount", 1))
+    if not (3 <= dimension <= 10): raise ValueError("Orbital dimension must be an integer from 3 to 10.")
+    if family not in ("harmonic", "hall-dipole"): raise ValueError("Unknown orbital family.")
+    if not (0 <= tilt <= 180): raise ValueError("Sensor tilt must be from 0 to 180 degrees.")
     if not (8 <= resolution <= 20): raise ValueError("Orbital resolution must be an integer from 8 to 20.")
-    if not (0 <= l <= 2 and abs(m) <= l): raise ValueError("Orbital quantum numbers require 0 <= l <= 2 and |m| <= l.")
-    # Spherical harmonics use |m| for the associated Legendre polynomial;
-    # negative m differs by a real sign factor, which does not change |Y_lm|.
-    # The sampled geometric envelope therefore stays symmetric in m.
-    if mode == "imag" and m == 0: raise ValueError("Imaginary part is identically zero for m=0.")
+    if not (0 <= l <= 3 and abs(m) <= l): raise ValueError("Orbital quantum numbers require 0 <= l <= 3 and |m| <= l.")
+    if not (1 <= shell_count <= 3): raise ValueError("Shell count must be an integer from 1 to 3.")
+    if topology not in ("grid", "latitude", "longitude"): raise ValueError("Unknown orbital topology.")
+    if mode == "imag" and (m == 0 or family == "hall-dipole"): raise ValueError("Imaginary mode requires a harmonic family with m != 0.")
     am = abs(m); norm = math.sqrt((2*l+1)/(4*math.pi) * _fact(l-am)/_fact(l+am)); phase = -1.0 if am % 2 else 1.0
     def harmonic(theta, phi):
+        if family == "hall-dipole":
+            alpha = math.radians(tilt)
+            amp = 3*math.sin(theta)*math.cos(theta)*math.cos(phi)*math.sin(alpha) + (3*math.cos(theta)**2-1)*math.cos(alpha)
+            return (abs(amp) if mode == "modulus" else amp), 0.0
         p = _legendre(l, am, math.cos(theta))
         re = math.sqrt(2.0)*norm*phase*p*math.cos(am*phi); im = math.sqrt(2.0)*norm*phase*p*math.sin(am*phi)
-        if mode == "modulus": return math.hypot(re, im)/math.sqrt(2.0)
-        if mode == "imag": return im
-        if preset == "d_xy": return im
-        if preset == "d_x2y2": return re
-        return re
+        if mode == "modulus": amp = math.hypot(re, im)/math.sqrt(2.0)
+        elif mode == "imag" or (preset == "d_xy" and mode != "signed"): amp = im
+        else: amp = re
+        return amp, im
     around = resolution*2; samples=[]; maxamp=0.0
     for ti in range(resolution+1):
         theta=math.pi*ti/resolution
         for pi in range(around):
-            phi=2.0*math.pi*pi/around; amp=harmonic(theta,phi); samples.append((theta,phi,amp)); maxamp=max(maxamp,abs(amp))
-    verts=[]; vmap={}; ids=[]
-    for theta,phi,amp in samples:
-        if maxamp and abs(amp)/maxamp < threshold: ids.append(None); continue
-        r=radius*abs(amp)/max(maxamp,1e-30)
-        point=(r*math.sin(theta)*math.cos(phi),r*math.sin(theta)*math.sin(phi),r*math.cos(theta))
-        key=tuple(round(v*1e9) for v in point)
-        if key not in vmap: vmap[key]=len(verts); verts.append(list(point))
-        ids.append(vmap[key])
-    edges=[]; seen=set()
-    def add(a,b):
-        if a is None or b is None or a==b:return
-        key=(min(a,b),max(a,b))
-        if key not in seen:seen.add(key);edges.append([a,b])
-    for ti in range(resolution+1):
-        for pi in range(around):
-            i=ti*around+pi; add(ids[i],ids[ti*around+(pi+1)%around])
-            if ti<resolution:add(ids[i],ids[(ti+1)*around+pi])
-    return verts,edges
-def build_shape(name, dim, params, orbital=None):
+            phi=2.0*math.pi*pi/around; amp, imag=harmonic(theta,phi); samples.append((theta,phi,amp,imag)); maxamp=max(maxamp,abs(amp))
+    verts=[]; vertex_polarity=[]; edges=[]; edge_polarity=[]; edge_shell=[]; max_safe=max(maxamp,1e-30)
+    for shell in range(shell_count):
+        shell_threshold = 0.15*(shell+1) if threshold == 0 and shell_count > 1 else min(0.85, threshold*(1+0.35*shell))
+        vmap={}; ids=[]
+        for theta,phi,amp,imag in samples:
+            if maxamp and abs(amp)/maxamp < shell_threshold: ids.append(None); continue
+            r=radius*abs(amp)/max_safe
+            point=[r*math.sin(theta)*math.cos(phi),r*math.sin(theta)*math.sin(phi),r*math.cos(theta)]
+            if dimension >= 4: point.append(radius*amp/max_safe)
+            if dimension >= 5:
+                point.append(r*math.sin(theta)*math.sin(2*phi) if m == 0 or family == "hall-dipole" else radius*imag/max_safe)
+            if dimension >= 6: point.append(r*math.cos(2*theta))
+            for d in range(6, dimension):
+                k=d-4; point.append(r*math.sin(k*theta)*math.cos(k*phi))
+            key=tuple(round(v*1e9) for v in point)
+            if key not in vmap:
+                vmap[key]=len(verts); verts.append(point); vertex_polarity.append(1 if amp>1e-9 else -1 if amp < -1e-9 else 0)
+            ids.append(vmap[key])
+        seen=set()
+        def add(a,b):
+            if a is None or b is None or a==b:return
+            key=(min(a,b),max(a,b))
+            if key in seen:return
+            seen.add(key); edges.append([a,b]); pa=vertex_polarity[a]; pb=vertex_polarity[b]
+            edge_polarity.append(pa if pa == pb and pa != 0 else 0); edge_shell.append(shell)
+        for ti in range(resolution+1):
+            for pi in range(around):
+                i=ti*around+pi
+                if topology != "longitude": add(ids[i],ids[ti*around+(pi+1)%around])
+                if topology != "latitude" and ti<resolution: add(ids[i],ids[(ti+1)*around+pi])
+    return verts,edges,{"vertex_polarity":vertex_polarity,"edge_polarity":edge_polarity,"edge_shell":edge_shell}
+def _build_shape_pair(name, dim, params, orbital=None):
     params = list(params or [])
-    if name == "magnetic-orbital":
-        return build_magnetic_orbital(orbital or {})
     if name == "hypercube":
         return _hypercube(_clamp_int(dim, 1, 10))
     if name == "simplex":
@@ -895,6 +922,15 @@ def build_shape(name, dim, params, orbital=None):
     if name == "hexagonalPrism":
         return _prism_legacy(6, 3)
     raise ValueError("unknown shape: " + str(name))
+
+def build_shape(name, dim, params, orbital=None):
+    if name == "magnetic-orbital":
+        return build_magnetic_orbital(dict(orbital or {}, dimension=dim))
+    verts, edges = _build_shape_pair(name, dim, params, orbital)
+    return verts, edges, {}
+
+def unpack_shape(result):
+    return result
 
 
 # ============================ OPTIMIZATION ============================
@@ -1027,6 +1063,9 @@ def d_edges(pts, edges):
 def d_verts(pts):
     return "".join("M%s %sh.01" % (fmt(x), fmt(y)) for x, y in pts)
 
+def d_verts_selected(pts, indices):
+    return "".join("M%s %sh.01" % (fmt(pts[i][0]), fmt(pts[i][1])) for i in indices)
+
 
 def command_signature(d):
     out = []
@@ -1062,7 +1101,7 @@ def stroke_paint(color, opacity, bg_mode, bg_color, bg_opacity):
 def bake(cfg):
     geo = cfg["geometry"]
     dim = effective_dim(geo)
-    verts, edges = build_shape(geo["shape"], dim, geo.get("params", []), geo.get("orbital"))
+    verts, edges, shape_meta = unpack_shape(build_shape(geo["shape"], dim, geo.get("params", []), geo.get("orbital")))
     rotations = [tuple(p) for p in geo["rotations"]]
     isometric = bool(geo["isometric"])
     distance = float(geo["distance"])
@@ -1070,6 +1109,14 @@ def bake(cfg):
     w, h = int(icon["width"]), int(icon["height"])
     cx, cy = float(icon["center_x"]), float(icon["center_y"])
     style = cfg["style"]
+    palette = style.get("polarity_palette")
+    vertex_polarity = shape_meta.get("vertex_polarity", [])
+    edge_polarity = shape_meta.get("edge_polarity", [])
+    edge_shell = shape_meta.get("edge_shell", [])
+    polarity_active = bool(palette and len(vertex_polarity) == len(verts) and len(edge_polarity) == len(edges))
+    if polarity_active and style["background"]["mode"] == "solid":
+        style = dict(style)
+        style["background"] = dict(style["background"], color=palette["background"])
     timing = cfg["timing"]
     acc = cfg["access"]
     cap_cfg = style["capsule"]
@@ -1084,6 +1131,15 @@ def bake(cfg):
     per_dim = style.get("per_dim", {})
     per_dim_enabled = bool(per_dim.get("enabled", False))
 
+    edge_paint_meta = {}
+    for i, edge in enumerate(edges):
+        key = (min(edge[0], edge[1]), max(edge[0], edge[1]))
+        # Ordinary shapes have no polarity metadata. Keep their default style
+        # path valid instead of indexing the empty metadata arrays.
+        edge_paint_meta[key] = (
+            edge_polarity[i] if i < len(edge_polarity) else 0,
+            edge_shell[i] if i < len(edge_shell) else 0,
+        )
     edges_total = len(edges)
     edges = subsample_edges(edges, edge_percent)
     edges_after_lod = len(edges)
@@ -1179,9 +1235,24 @@ def bake(cfg):
         show_verts = False
         vertices_hidden = True
 
-    # ---- per-dimension buckets ----
+    # ---- style buckets (polarity, then per-dimension, then global) ----
     bucket_defs = []
-    if per_dim_enabled:
+    if polarity_active:
+        grouped = {}
+        for edge in edges:
+            key = (min(edge[0], edge[1]), max(edge[0], edge[1]))
+            polarity, shell = edge_paint_meta.get(key, (0, 0))
+            side = "positive" if polarity > 0 else "negative" if polarity < 0 else "neutral"
+            entry = palette[side]
+            if side == "neutral": color, opacity = entry["edge"], float(entry["opacity"])
+            else:
+                color = entry.get("innerEdge", entry["edge"]) if shell > 0 else entry["edge"]
+                opacity = 1.0
+            bucket_key = (color, float(style["edge"]["width"]), opacity)
+            grouped.setdefault(bucket_key, []).append(edge)
+        for (color, width, opacity), group_edges in grouped.items():
+            bucket_defs.append({"axis": None, "edges": group_edges, "color": color, "width": width, "opacity": opacity})
+    elif per_dim_enabled:
         slots = per_dim["slots"]
         axes = [edge_axis(verts, e) for e in edges]
         used = sorted(set(axes))
@@ -1206,7 +1277,20 @@ def bake(cfg):
     edge_ds = []
     for bdef in bucket_defs:
         edge_ds.append([d_edges(f, bdef["edges"]) for f in icon_frames])
-    vert_ds = [d_verts(f) for f in icon_frames]
+    vertex_bucket_defs = []
+    if polarity_active:
+        grouped_vertices = {}
+        for i, polarity in enumerate(vertex_polarity):
+            side = "positive" if polarity > 0 else "negative" if polarity < 0 else "neutral"
+            entry = palette[side]
+            color = entry["vertex"]
+            opacity = float(style["vertices"]["opacity"]) * (float(entry["opacity"]) if side == "neutral" else 1.0)
+            grouped_vertices.setdefault((color, opacity), []).append(i)
+        for (color, opacity), indices in grouped_vertices.items():
+            vertex_bucket_defs.append({"color": color, "opacity": opacity, "width": style["vertices"]["width"], "indices": indices})
+    else:
+        vertex_bucket_defs.append({"color": style["vertices"]["color"], "opacity": float(style["vertices"]["opacity"]), "width": style["vertices"]["width"], "indices": list(range(len(verts)))})
+    vert_ds = [[d_verts_selected(f, bdef["indices"]) for f in icon_frames] for bdef in vertex_bucket_defs]
     cap_xy = [
         (f[int(cap_cfg["vertex_index"])][0], f[int(cap_cfg["vertex_index"])][1])
         for f in icon_frames
@@ -1219,11 +1303,14 @@ def bake(cfg):
         if len(sigs) != 1:
             topology_ok = False
     if show_verts:
-        sigs = set(command_signature(d) for d in vert_ds)
-        if len(sigs) != 1:
-            topology_ok = False
+        # Each polarity bucket has a different number of vertices. Compare
+        # frames within that bucket, rather than comparing buckets to each other.
+        for tracks in vert_ds:
+            sigs = set(command_signature(d) for d in tracks)
+            if len(sigs) != 1:
+                topology_ok = False
     loop_ok = all(ds[0] == ds[-1] for ds in edge_ds) and (
-        not show_verts or vert_ds[0] == vert_ds[-1]
+        not show_verts or all(track[0] == track[-1] for track in vert_ds)
     )
 
     worst_chord = 0.0
@@ -1268,9 +1355,9 @@ def bake(cfg):
             % (len(verts), auto_hide_threshold)
         )
 
-    svg = assemble_svg(cfg, edge_ds, vert_ds, cap_xy, k, scale, False, show_verts, bucket_defs, edges)
+    svg = assemble_svg(cfg, edge_ds, vert_ds, cap_xy, k, scale, False, show_verts, bucket_defs, vertex_bucket_defs, edges)
     static_svg = (
-        assemble_svg(cfg, edge_ds, vert_ds, cap_xy, k, scale, True, show_verts, bucket_defs, edges)
+        assemble_svg(cfg, edge_ds, vert_ds, cap_xy, k, scale, True, show_verts, bucket_defs, vertex_bucket_defs, edges)
         if acc.get("static_fallback")
         else None
     )
@@ -1302,7 +1389,7 @@ def bake(cfg):
     return svg, static_svg, report
 
 
-def assemble_svg(cfg, edge_ds, vert_ds, cap_xy, k, scale, static, show_verts, bucket_defs, edges):
+def assemble_svg(cfg, edge_ds, vert_ds, cap_xy, k, scale, static, show_verts, bucket_defs, vertex_bucket_defs, edges):
     icon = cfg["icon"]
     w, h = int(icon["width"]), int(icon["height"])
     cx, cy = float(icon["center_x"]), float(icon["center_y"])
@@ -1368,26 +1455,14 @@ def assemble_svg(cfg, edge_ds, vert_ds, cap_xy, k, scale, static, show_verts, bu
             lines.append(ind2 + "</path>")
 
     if show_verts:
-        vcolor, vop_attr = paint(style["vertices"]["color"], float(style["vertices"]["opacity"]))
-        if static:
-            lines.append(
-                ind2
-                + '<path d="%s" stroke="%s" stroke-width="%s"%s stroke-linecap="round" fill="none"/>'
-                % (vert_ds[0], vcolor, g(style["vertices"]["width"]), vop_attr)
-            )
-        else:
-            lines.append(
-                ind2
-                + '<path stroke="%s" stroke-width="%s"%s stroke-linecap="round" fill="none">'
-                % (vcolor, g(style["vertices"]["width"]), vop_attr)
-            )
-            lines.append(
-                ind2
-                + ind
-                + '<animate attributeName="d" values="%s" %s/>'
-                % (";".join(vert_ds), anim_attrs(k, easing, dur))
-            )
-            lines.append(ind2 + "</path>")
+        for bi, bdef in enumerate(vertex_bucket_defs):
+            vcolor, vop_attr = paint(bdef["color"], float(bdef["opacity"]))
+            if static:
+                lines.append(ind2 + '<path d="%s" stroke="%s" stroke-width="%s"%s stroke-linecap="round" fill="none"/>' % (vert_ds[bi][0], vcolor, g(bdef["width"]), vop_attr))
+            else:
+                lines.append(ind2 + '<path stroke="%s" stroke-width="%s"%s stroke-linecap="round" fill="none">' % (vcolor, g(bdef["width"]), vop_attr))
+                lines.append(ind2 + ind + '<animate attributeName="d" values="%s" %s/>' % (";".join(vert_ds[bi]), anim_attrs(k, easing, dur)))
+                lines.append(ind2 + "</path>")
 
     if cap_cfg["show"]:
         if static:
@@ -1430,7 +1505,7 @@ def anim_attrs(k, easing, dur):
 def dump_geometry(cfg):
     geo = cfg["geometry"]
     dim = effective_dim(geo)
-    verts, edges = build_shape(geo["shape"], dim, geo.get("params", []), geo.get("orbital"))
+    verts, edges, shape_meta = unpack_shape(build_shape(geo["shape"], dim, geo.get("params", []), geo.get("orbital")))
     axes = [edge_axis(verts, e) for e in edges]
     lod = subsample_edges(edges, float(cfg.get("optimization", {}).get("edge_percent", 100)))
     print(json.dumps({
@@ -1439,6 +1514,9 @@ def dump_geometry(cfg):
         "params": geo.get("params", []),
         "vertices": [[round(x, 6) + 0.0 for x in v] for v in verts],
         "edges": [[e[0], e[1]] for e in edges],
+        "vertex_polarity": shape_meta.get("vertex_polarity", []),
+        "edge_polarity": shape_meta.get("edge_polarity", []),
+        "edge_shell": shape_meta.get("edge_shell", []),
         "axes": axes,
         "lod_edges": len(lod),
     }))

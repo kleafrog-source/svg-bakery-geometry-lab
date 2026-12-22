@@ -13,6 +13,7 @@ import {
 } from '@/lib/renderer/shapeCatalog';
 import { getShapeDef, shapeCounts, type ShapeCategory } from '@/lib/renderer/shapeRegistry';
 import { type GeometryConfig } from '@/lib/baker/config';
+import { ORBITAL_PRESETS } from '@/lib/renderer/magneticOrbital';
 import { NumberField } from './NumberField';
 import { InfoTip } from './InfoTip';
 import { cn } from '@/lib/utils';
@@ -156,8 +157,11 @@ export function ShapeSection({ geometry, onSelectShape, onChange }: ShapeSection
                           min={r.dimRange[0]}
                           max={r.dimRange[1]}
                           step={1}
-                          onChange={(v) => onChange({ dimension: Math.round(v) })}
-                          tip="Универсальные семейства живут в 1D–10D: размерность меняет число вершин и рёбер экспоненциально."
+                          onChange={(v) => onChange({
+                            dimension: Math.round(v),
+                            ...(r.id === 'magnetic-orbital' ? { orbital: { ...geometry.orbital, dimension: Math.round(v) } } : {}),
+                          })}
+                          tip={r.id === 'magnetic-orbital' ? 'Выберите размерность 3D–10D для вложения sampled orbital geometry.' : 'Универсальные семейства живут в 1D–10D: размерность меняет число вершин и рёбер экспоненциально.'}
                         />
                       </div>
                     ) : null}
@@ -166,21 +170,29 @@ export function ShapeSection({ geometry, onSelectShape, onChange }: ShapeSection
                         <label className="block text-[10px] text-zinc-400">Orbital preset
                           <select className="mt-1 h-7 w-full rounded border border-zinc-700 bg-zinc-900 px-2 text-xs" value={geometry.orbital.preset} onChange={(e) => {
                             const preset = e.target.value as typeof geometry.orbital.preset;
-                            const pair: Record<string, [number, number]> = { s:[0,0], p_z:[1,0], d_z2:[2,0], d_xy:[2,2], d_x2y2:[2,2] };
-                            const [l,m] = pair[preset] ?? [geometry.orbital.l, geometry.orbital.m];
-                            const mode = m === 0 && geometry.orbital.mode === 'imag' ? 'real' : geometry.orbital.mode;
-                            onChange({ orbital: { ...geometry.orbital, preset, l, m, mode } });
+                            const values = preset === 'custom' ? {} : ORBITAL_PRESETS[preset];
+                            const m = values?.m ?? geometry.orbital.m;
+                            const family = preset === 'custom' ? geometry.orbital.family : (values?.family ?? 'harmonic');
+                            const mode = (m === 0 || family === 'hall-dipole') && geometry.orbital.mode === 'imag' ? 'real' : geometry.orbital.mode;
+                            onChange({ orbital: { ...geometry.orbital, ...values, preset, family, mode, dimension: geometry.dimension } });
                           }}>
                             <option value="s">s</option><option value="p_z">p_z</option><option value="d_z2">d_z2</option><option value="d_xy">d_xy</option><option value="d_x2y2">d_x2y2</option><option value="custom">custom</option>
+                            <option value="salcuni-axial">Salcuni axial</option><option value="salcuni-tilted-45">Salcuni tilted 45°</option><option value="salcuni-transverse">Salcuni transverse</option><option value="ct-multilayer">CT multilayer</option><option value="f-octupole">f-octupole</option>
                           </select>
                         </label>
+                        <label className="block text-[10px] text-zinc-400">Family
+                          <select className="mt-1 h-7 w-full rounded border border-zinc-700 bg-zinc-900 px-2 text-xs" value={geometry.orbital.family} onChange={(e) => onChange({ orbital: { ...geometry.orbital, family: e.target.value as typeof geometry.orbital.family, preset: 'custom', mode: e.target.value === 'hall-dipole' && geometry.orbital.mode === 'imag' ? 'signed' : geometry.orbital.mode } })}>
+                            <option value="harmonic">Spherical harmonic</option><option value="hall-dipole">Hall dipole</option>
+                          </select>
+                        </label>
+                        {geometry.orbital.family === 'hall-dipole' ? <NumberField compact label="Sensor tilt" unit="°" value={geometry.orbital.sensorTilt} min={0} max={180} step={1} onChange={(v) => onChange({ orbital: { ...geometry.orbital, sensorTilt: v, preset: 'custom' } })} /> : null}
                         <label className="block text-[10px] text-zinc-400">Mode
                           <select className="mt-1 h-7 w-full rounded border border-zinc-700 bg-zinc-900 px-2 text-xs" value={geometry.orbital.mode} onChange={(e) => onChange({ orbital: { ...geometry.orbital, mode: e.target.value as typeof geometry.orbital.mode } })}>
-                            <option value="real">real</option><option value="modulus">modulus</option><option value="imag" disabled={geometry.orbital.m === 0}>imag{geometry.orbital.m === 0 ? " (requires m ≠ 0)" : ""}</option><option value="signed">signed (real)</option>
+                            <option value="real">real</option><option value="modulus">modulus</option><option value="imag" disabled={geometry.orbital.m === 0 || geometry.orbital.family === 'hall-dipole'}>imag</option><option value="signed">signed (real)</option>
                           </select>
                         </label>
                         {geometry.orbital.preset === 'custom' ? <div className="grid grid-cols-2 gap-1">
-                          <NumberField compact label="l" value={geometry.orbital.l} min={0} max={2} step={1} onChange={(v) => {
+                          <NumberField compact label="l" value={geometry.orbital.l} min={0} max={3} step={1} onChange={(v) => {
                             const l = Math.round(v);
                             const m = Math.max(-l, Math.min(l, geometry.orbital.m));
                             const mode = m === 0 && geometry.orbital.mode === 'imag' ? 'real' : geometry.orbital.mode;
@@ -192,9 +204,13 @@ export function ShapeSection({ geometry, onSelectShape, onChange }: ShapeSection
                             onChange({ orbital: { ...geometry.orbital, m, mode } });
                           }} />
                         </div> : null}
+                        <label className="block text-[10px] text-zinc-400">Topology
+                          <select className="mt-1 h-7 w-full rounded border border-zinc-700 bg-zinc-900 px-2 text-xs" value={geometry.orbital.topology} onChange={(e) => onChange({ orbital: { ...geometry.orbital, topology: e.target.value as typeof geometry.orbital.topology } })}><option value="grid">Grid</option><option value="latitude">Latitude rings</option><option value="longitude">Longitude meridians</option></select>
+                        </label>
                         <NumberField compact label="Resolution" value={geometry.orbital.resolution} min={8} max={20} step={1} onChange={(v) => onChange({ orbital: { ...geometry.orbital, resolution: Math.round(v) } })} />
                         <NumberField compact label="Radius" value={geometry.orbital.radius} min={0.1} max={10} step={0.1} onChange={(v) => onChange({ orbital: { ...geometry.orbital, radius: v } })} />
                         <NumberField compact label="Threshold" value={geometry.orbital.threshold} min={0} max={0.4} step={0.01} onChange={(v) => onChange({ orbital: { ...geometry.orbital, threshold: v } })} />
+                        <NumberField compact label="Shell count" value={geometry.orbital.shellCount} min={1} max={3} step={1} onChange={(v) => onChange({ orbital: { ...geometry.orbital, shellCount: Math.round(v) } })} />
                         <p className="text-[9px] leading-snug text-zinc-500">Geometric analogy of spherical harmonics Y_lm. Not a physical simulation.</p>
                       </div>
                     ) : null}

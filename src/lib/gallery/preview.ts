@@ -6,6 +6,7 @@ import { type BakeConfig, effectiveDimension } from '@/lib/baker/config';
 import { framePoints } from '@/lib/renderer/engine';
 import { edgeAxes, getShape, subsampleEdges } from '@/lib/renderer/shapeRegistry';
 import type { Point2D, Rotation } from '@/lib/renderer/types';
+import { edgePolarityPaint, getPolarityPalette } from '@/lib/renderer/polarityStyle';
 
 function hexToRgb(h: string): [number, number, number] {
   return [
@@ -81,7 +82,9 @@ export function renderPreviewSvg(config: BakeConfig): string {
 
   const solidBg = config.style.background.mode === 'solid';
   const opaqueSolidBg = solidBg && config.style.background.opacity >= 1;
-  const bgColor = config.style.background.color;
+  const palette = getPolarityPalette(config.style.polarityTheme);
+  const polarityActive = !!palette && !!shape.vertexPolarity && !!shape.edgePolarity;
+  const bgColor = polarityActive && palette ? palette.background : config.style.background.color;
   const axes = config.style.perDim.enabled ? edgeAxes(shape) : null;
 
   // Стиль линии: pre-blend на сплошном фоне, иначе исходный цвет + opacity.
@@ -93,13 +96,18 @@ export function renderPreviewSvg(config: BakeConfig): string {
   // Рёбра: LOD + один <path> на стилевой бакет (по оси при perDim).
   const keptSet = new Set(subsampleEdges(shape.connections, config.optimization.edgePercent));
   const buckets: Bucket[] = [];
-  const bucketByKey = new Map<number, number>();
+  const bucketByKey = new Map<string, number>();
   shape.connections.forEach((edge, i) => {
     if (!keptSet.has(edge)) return;
-    const slot = axes
+    const polarityPaint = polarityActive && palette && shape.edgePolarity
+      ? edgePolarityPaint(palette, shape.edgePolarity[i], shape.edgeShell?.[i] ?? 0)
+      : null;
+    const slot = polarityPaint
+      ? { color: polarityPaint.color, opacity: polarityPaint.opacity, width: config.style.edge.width }
+      : axes
       ? (config.style.perDim.slots[axes[i]] ?? config.style.perDim.slots[9])
       : config.style.edge;
-    const key = axes ? axes[i] : -1;
+    const key = `${slot.color}|${slot.opacity}|${slot.width}`;
     let bi = bucketByKey.get(key);
     if (bi === undefined) {
       bi = buckets.length;
@@ -136,14 +144,27 @@ export function renderPreviewSvg(config: BakeConfig): string {
   if (showVertices && points.length > 0) {
     const radius = Math.max(0.5, config.style.vertices.width / 2);
     const solid = opaqueSolidBg;
-    const fill = solid
-      ? mix(config.style.vertices.color, bgColor, config.style.vertices.opacity)
-      : config.style.vertices.color;
-    const fillOpacity = solid ? '' : ` fill-opacity="${num(config.style.vertices.opacity, 3)}"`;
-    const circles = points
-      .map((p) => `<circle cx="${num(p[0], precision)}" cy="${num(p[1], precision)}" r="${num(radius, precision)}"/>`)
-      .join('');
-    vertexMarkup = `<g fill="${fill}"${fillOpacity}>${circles}</g>`;
+    if (polarityActive && palette && shape.vertexPolarity) {
+      const groups = new Map<string, { color: string; opacity: number; indices: number[] }>();
+      shape.vertexPolarity.forEach((polarity, index) => {
+        const side = polarity > 0 ? palette.positive : polarity < 0 ? palette.negative : palette.neutral;
+        const opacity = config.style.vertices.opacity * (polarity === 0 ? palette.neutral.opacity : 1);
+        const key = `${side.vertex}|${opacity}`;
+        const group = groups.get(key) ?? { color: side.vertex, opacity, indices: [] };
+        group.indices.push(index); groups.set(key, group);
+      });
+      vertexMarkup = [...groups.values()].map((group) => {
+        const fill = solid ? mix(group.color, bgColor, group.opacity) : group.color;
+        const fillOpacity = solid ? '' : ` fill-opacity="${num(group.opacity, 3)}"`;
+        const circles = group.indices.map((index) => { const p = points[index]; return `<circle cx="${num(p[0], precision)}" cy="${num(p[1], precision)}" r="${num(radius, precision)}"/>`; }).join('');
+        return `<g fill="${fill}"${fillOpacity}>${circles}</g>`;
+      }).join('');
+    } else {
+      const fill = solid ? mix(config.style.vertices.color, bgColor, config.style.vertices.opacity) : config.style.vertices.color;
+      const fillOpacity = solid ? '' : ` fill-opacity="${num(config.style.vertices.opacity, 3)}"`;
+      const circles = points.map((p) => `<circle cx="${num(p[0], precision)}" cy="${num(p[1], precision)}" r="${num(radius, precision)}"/>`).join('');
+      vertexMarkup = `<g fill="${fill}"${fillOpacity}>${circles}</g>`;
+    }
   }
 
   // Капсула-маркер на выбранной вершине.

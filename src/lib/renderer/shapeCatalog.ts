@@ -78,7 +78,7 @@ export const SHAPE_CATALOG: ShapeMeta[] = [
     description:
       'Семейство n-кубов: 2^n вершин и n·2^(n−1) рёбер. Все вершины — (±1)^n, рёбра соединяют вершины, отличающиеся одной координатой. Размерность 1..10.',
   },
-  { id: 'magnetic-orbital', category: 'regular', dimRange: [3, 3], nameForDim: () => 'Magnetic orbital (geometric analogy)', description: 'Geometric analogy based on spherical harmonics Y_lm; not a physical simulation of magnetic tomography or quantum orbitals.' },
+  { id: 'magnetic-orbital', category: 'regular', dimRange: [3, 10], nameForDim: (d) => `Magnetic orbital ${d}D`, description: 'Sampled spherical-harmonic or normalized Hall-dipole field geometry, lifted into 3D–10D. A geometric analogy, not a physical simulation.' },
   {
     id: 'simplex',
     category: 'families',
@@ -335,7 +335,7 @@ export const SHAPE_CATALOG: ShapeMeta[] = [
 
 export const CATEGORY_LABELS: Record<ShapeCategory, string> = {
   families: 'Универсальные семейства (1D–10D)',
-  regular: 'Уникальные правильные (2D–4D)',
+  regular: 'Уникальные правильные (2D–10D)',
   composite: 'Составные, искривлённые и исключительные',
   legacy: 'Из исходного рендерера',
 };

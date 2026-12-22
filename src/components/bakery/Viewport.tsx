@@ -7,6 +7,7 @@ import { Pause, Play } from 'lucide-react';
 import { framePoints, autoFitScale } from '@/lib/renderer/engine';
 import { edgeAxes, getShape, subsampleEdges } from '@/lib/renderer/shapeRegistry';
 import type { Shape } from '@/lib/renderer/types';
+import { edgePolarityPaint, getPolarityPalette } from '@/lib/renderer/polarityStyle';
 import {
   effectiveDimension,
   type GeometryConfig,
@@ -114,13 +115,19 @@ export function Viewport({
     const slots = style.perDim.slots;
     const solidBg = style.background.mode === 'solid';
     const opaqueSolidBg = solidBg && style.background.opacity >= 1;
-    const bgColor = style.background.color;
+    const palette = getPolarityPalette(style.polarityTheme);
+    const polarityActive = !!palette && !!shape.vertexPolarity && !!shape.edgePolarity;
+    const bgColor = polarityActive && palette ? palette.background : style.background.color;
     const cameraRad = (style.cameraRotationDeg * Math.PI) / 180;
     const showVerts =
       style.vertices.show &&
       !(optimization.autoHideVertices && shape.vertices.length > optimization.autoHideThreshold);
 
     const edgeStyle = (i: number): { color: string; alpha: number; width: number } => {
+      if (polarityActive && palette && shape.edgePolarity) {
+        const paint = edgePolarityPaint(palette, shape.edgePolarity[i], shape.edgeShell?.[i] ?? 0);
+        return { color: opaqueSolidBg ? mix(paint.color, bgColor, paint.opacity) : paint.color, alpha: opaqueSolidBg ? 1 : paint.opacity, width: style.edge.width };
+      }
       if (axes) {
         const slot = slots[axes[i]] ?? slots[9];
         return {
@@ -222,7 +229,18 @@ export function Viewport({
         ctx.fillStyle = vertColor;
         ctx.globalAlpha = vertAlpha;
         const r = Math.max(0.5, style.vertices.width / 2);
-        for (const p of points) {
+        for (let i = 0; i < points.length; i++) {
+          const p = points[i];
+          if (polarityActive && palette && shape.vertexPolarity) {
+            const polarity = shape.vertexPolarity[i];
+            const side = polarity > 0 ? palette.positive : polarity < 0 ? palette.negative : palette.neutral;
+            const alpha = style.vertices.opacity * (polarity === 0 ? palette.neutral.opacity : 1);
+            ctx.fillStyle = opaqueSolidBg ? mix(side.vertex, bgColor, alpha) : side.vertex;
+            ctx.globalAlpha = opaqueSolidBg ? 1 : alpha;
+          } else {
+            ctx.fillStyle = vertColor;
+            ctx.globalAlpha = vertAlpha;
+          }
           ctx.beginPath();
           ctx.arc(p[0], p[1], r, 0, TAU);
           ctx.fill();

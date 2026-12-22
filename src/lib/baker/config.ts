@@ -102,6 +102,7 @@ export interface StyleConfig {
   edge: { color: string; opacity: number; width: number };
   vertices: { show: boolean; color: string; opacity: number; width: number };
   perDim: PerDimConfig;
+  polarityTheme: 'none' | 'salcuni-bipolar-led' | 'magnetic-ct-tomography' | 'lab-blueprint';
   /** Static camera rotation of the whole figure (reference example parity). */
   cameraRotationDeg: number;
   /** Marker circle following a vertex (reference example parity). */
@@ -164,11 +165,16 @@ export const bakeConfigSchema = z
       dimension: z.number().int().min(MIN_DIMENSION).max(MAX_DIMENSION),
       params: z.array(z.number().int().min(0).max(64)).max(4),
       orbital: z.object({
-        preset: z.enum(['s', 'p_z', 'd_z2', 'd_xy', 'd_x2y2', 'custom']),
-        l: z.number().int().min(0).max(2), m: z.number().int().min(-2).max(2),
-        mode: z.enum(['modulus', 'real', 'imag', 'signed']),
-        resolution: z.number().int().min(8).max(20), radius: z.number().positive().max(10),
-        threshold: z.number().min(0).max(0.4),
+        preset: z.enum(['s', 'p_z', 'd_z2', 'd_xy', 'd_x2y2', 'custom', 'salcuni-axial', 'salcuni-tilted-45', 'salcuni-transverse', 'ct-multilayer', 'f-octupole']).default(DEFAULT_ORBITAL_CONFIG.preset),
+        dimension: z.number().int().min(3).max(10).default(3),
+        family: z.enum(['harmonic', 'hall-dipole']).default('harmonic'),
+        sensorTilt: z.number().min(0).max(180).default(0),
+        l: z.number().int().min(0).max(3).default(0), m: z.number().int().min(-3).max(3).default(0),
+        mode: z.enum(['modulus', 'real', 'imag', 'signed']).default('real'),
+        resolution: z.number().int().min(8).max(20).default(16), radius: z.number().positive().max(10).default(1),
+        threshold: z.number().min(0).max(0.4).default(0),
+        topology: z.enum(['grid', 'latitude', 'longitude']).default('grid'),
+        shellCount: z.number().int().min(1).max(3).default(1),
       }).default(DEFAULT_ORBITAL_CONFIG),
       rotations: z
         .array(z.tuple([z.number().int().min(0).max(9), z.number().int().min(0).max(9)]))
@@ -226,6 +232,7 @@ export const bakeConfigSchema = z
         enabled: z.boolean(),
         slots: z.array(perDimSlotSchema).length(10),
       }),
+      polarityTheme: z.enum(['none', 'salcuni-bipolar-led', 'magnetic-ct-tomography', 'lab-blueprint']).default('none'),
       cameraRotationDeg: z.number().min(-360).max(360),
       capsule: z.object({
         show: z.boolean(),
@@ -242,9 +249,9 @@ export const bakeConfigSchema = z
     filename: z.string().regex(slug),
   })
   .transform((cfg) => {
-    const pairs: Record<string, [number, number]> = { s: [0, 0], p_z: [1, 0], d_z2: [2, 0], d_xy: [2, 2], d_x2y2: [2, 2] };
-    const pair = pairs[cfg.geometry.orbital.preset];
-    if (pair) cfg.geometry.orbital = { ...cfg.geometry.orbital, l: pair[0], m: pair[1] };
+    if (cfg.geometry.shape === 'magnetic-orbital') {
+      cfg.geometry.orbital = { ...cfg.geometry.orbital, dimension: cfg.geometry.dimension };
+    }
     return cfg;
   })
   .superRefine((cfg, ctx) => {
@@ -283,12 +290,11 @@ export const bakeConfigSchema = z
     const orbital = cfg.geometry.orbital;
     const invalidOrbitalNumbers = cfg.geometry.shape === 'magnetic-orbital' && Math.abs(orbital.m) > orbital.l;
     if (invalidOrbitalNumbers) ctx.addIssue({ code: 'custom', path: ['geometry', 'orbital', 'm'], message: 'Magnetic quantum number must satisfy |m| ≤ l.' });
-    const invalidImaginaryZero = cfg.geometry.shape === 'magnetic-orbital' && orbital.mode === 'imag' && orbital.m === 0;
-    if (invalidImaginaryZero) ctx.addIssue({ code: 'custom', path: ['geometry', 'orbital', 'mode'], message: 'Imaginary part is identically zero for m=0.' });
-    const counts = invalidOrbitalNumbers || invalidImaginaryZero
+    const invalidImaginary = cfg.geometry.shape === 'magnetic-orbital' && orbital.mode === 'imag' && (orbital.m === 0 || orbital.family === 'hall-dipole');
+    if (invalidImaginary) ctx.addIssue({ code: 'custom', path: ['geometry', 'orbital', 'mode'], message: 'Imaginary mode requires a harmonic family with m ≠ 0.' });
+    const counts = invalidOrbitalNumbers || invalidImaginary
       ? { vertices: 0, edges: 0 }
       : shapeVertexEdgeCounts(cfg.geometry.shape, cfg.geometry.dimension, cfg.geometry.params, orbital);
-    if (cfg.geometry.shape === 'magnetic-orbital' && cfg.geometry.dimension !== 3) ctx.addIssue({ code: 'custom', path: ['geometry', 'dimension'], message: 'Magnetic orbital is available in 3D only.' });
     if (cfg.style.capsule.show && cfg.style.capsule.vertexIndex >= counts.vertices) {
       ctx.addIssue({
         code: 'custom',
@@ -395,6 +401,7 @@ export const DEFAULT_CONFIG: BakeConfig = {
       enabled: false,
       slots: applyStylePreset(STYLE_PRESETS[0]).perDim.slots,
     },
+    polarityTheme: 'none',
     cameraRotationDeg: 0,
     capsule: { show: false, vertexIndex: 0, radius: 4, color: '#F59E0B' },
   },

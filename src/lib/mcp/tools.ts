@@ -29,6 +29,7 @@ import {
   subsampleEdges,
 } from '@/lib/renderer/shapeRegistry';
 import { shapeDescription, shapeName } from '@/lib/renderer/shapeCatalog';
+import { ORBITAL_PRESETS } from '@/lib/renderer/magneticOrbital';
 import {
   deleteGalleryItem,
   getGalleryNotes,
@@ -165,7 +166,8 @@ function workspaceBrief(): string {
   const counts = shapeVertexEdgeCounts(
     config.geometry.shape,
     config.geometry.dimension,
-    config.geometry.params
+    config.geometry.params,
+    config.geometry.orbital
   );
   const planes = config.geometry.rotations.map(([a, b]) => `${a}${b}`).join('+') || 'none';
   return (
@@ -185,7 +187,7 @@ export function buildShapeCatalog(): unknown[] {
         ? effectiveDimension(def.id, cur.geometry.dimension)
         : def.dimRange[0];
     const paramDefaults = (def.params ?? []).map((spec) => spec.default);
-    const counts = shapeCounts(def.id, dim, paramDefaults);
+    const counts = shapeCounts(def.id, dim, paramDefaults, def.id === cur.geometry.shape ? cur.geometry.orbital : undefined);
     return {
       id: def.id,
       name: shapeName(def.id, dim),
@@ -214,7 +216,8 @@ export function workspaceStateObject(): Record<string, unknown> {
   const counts = shapeVertexEdgeCounts(
     cfg.geometry.shape,
     cfg.geometry.dimension,
-    cfg.geometry.params
+    cfg.geometry.params,
+    cfg.geometry.orbital
   );
   return {
     workspace: {
@@ -233,6 +236,7 @@ export function workspaceStateObject(): Record<string, unknown> {
         effectiveDimension: dim,
         params: cfg.geometry.params,
         rotations: cfg.geometry.rotations,
+        orbital: cfg.geometry.orbital,
         title: shapeTitle(cfg.geometry.shape, cfg.geometry.dimension),
         vertices: counts.vertices,
         edges: counts.edges,
@@ -257,6 +261,7 @@ export function workspaceStateObject(): Record<string, unknown> {
       name: p.name,
       description: p.description,
     })),
+    orbitalPresets: Object.keys(ORBITAL_PRESETS),
   };
 }
 
@@ -266,9 +271,10 @@ export function metricsObject(cfg: BakeConfig): Record<string, unknown> {
   const counts = shapeVertexEdgeCounts(
     cfg.geometry.shape,
     cfg.geometry.dimension,
-    cfg.geometry.params
+    cfg.geometry.params,
+    cfg.geometry.orbital
   );
-  const shape = getShape(cfg.geometry.shape, cfg.geometry.dimension, cfg.geometry.params);
+  const shape = getShape(cfg.geometry.shape, cfg.geometry.dimension, cfg.geometry.params, cfg.geometry.orbital);
   const lodEdges = subsampleEdges(shape.connections, cfg.optimization.edgePercent);
   const edgesAfterLod = lodEdges.length;
   const showVerts =
@@ -440,7 +446,7 @@ function toolConfigureWorkspace(args: Record<string, unknown>): McpToolResult {
     if (sanitized.notes.length) notes.push(...sanitized.notes);
   }
   if (geometryPatch && draft.style.capsule.show) {
-    const counts = shapeVertexEdgeCounts(draft.geometry.shape, draft.geometry.dimension, draft.geometry.params);
+    const counts = shapeVertexEdgeCounts(draft.geometry.shape, draft.geometry.dimension, draft.geometry.params, draft.geometry.orbital);
     if (draft.style.capsule.vertexIndex >= counts.vertices) {
       draft.style.capsule.vertexIndex = Math.max(0, counts.vertices - 1);
       notes.push('Capsule vertex moved to the last valid vertex for the new figure.');
@@ -626,7 +632,7 @@ function toolConfigureShape(args: Record<string, unknown>): McpToolResult {
   }
   mutateWorkspaceConfig(() => validation.config as BakeConfig, 'agent');
 
-  const counts = shapeVertexEdgeCounts(shape, dimension, params);
+  const counts = shapeVertexEdgeCounts(shape, dimension, params, draft.geometry.orbital);
   return textResult({
     ok: true,
     applied: {
@@ -774,6 +780,11 @@ function toolConfigureStyle(args: Record<string, unknown>): McpToolResult {
   }
   const perDimEnabled = boolArg(args, 'perDimEnabled');
   if (perDimEnabled !== undefined) draft.style.perDim.enabled = perDimEnabled;
+  const polarityTheme = strArg(args, 'polarityTheme');
+  if (polarityTheme !== undefined) {
+    if (!['none', 'salcuni-bipolar-led', 'magnetic-ct-tomography', 'lab-blueprint'].includes(polarityTheme)) return errorResult('polarityTheme must be none, salcuni-bipolar-led, magnetic-ct-tomography, or lab-blueprint.');
+    draft.style.polarityTheme = polarityTheme as BakeConfig['style']['polarityTheme'];
+  }
   const capsuleShow = boolArg(args, 'capsuleShow');
   if (capsuleShow !== undefined) draft.style.capsule.show = capsuleShow;
   const capsuleVertexIndex = intArg(args, 'capsuleVertexIndex');
@@ -942,7 +953,8 @@ async function toolGalleryLoad(args: Record<string, unknown>): Promise<McpToolRe
   const counts = shapeVertexEdgeCounts(
     cfg.geometry.shape,
     cfg.geometry.dimension,
-    cfg.geometry.params
+    cfg.geometry.params,
+    cfg.geometry.orbital
   );
   return textResult({
     ok: true,
@@ -1096,6 +1108,16 @@ const workspaceConfigPatchSchema = {
     shape: enumParam('Shape id from get_workspace_state shapeCatalog.', listShapeIds()),
     dimension: intParam('Figure dimension within the chosen shape range.', 1, 10),
     params: { type: 'array', description: 'Shape-specific parameters in catalog order.', maxItems: 4, items: intParam('Shape parameter.', 0, 64) },
+    orbital: patchObject({
+      preset: enumParam('Magnetic orbital preset.', ['s', 'p_z', 'd_z2', 'd_xy', 'd_x2y2', 'custom', 'salcuni-axial', 'salcuni-tilted-45', 'salcuni-transverse', 'ct-multilayer', 'f-octupole']),
+      dimension: intParam('Orbital lift dimension, 3..10; follows geometry.dimension.', 3, 10),
+      family: enumParam('Orbital field family.', ['harmonic', 'hall-dipole']),
+      sensorTilt: numParam('Hall sensor tilt in degrees.', 0, 180),
+      l: intParam('Harmonic degree l.', 0, 3), m: intParam('Harmonic order m; |m| must be <= l.', -3, 3),
+      mode: enumParam('Harmonic amplitude mode.', ['modulus', 'real', 'imag', 'signed']),
+      resolution: intParam('Orbital angular resolution.', 8, 20), radius: numParam('Orbital radius.', 0.1, 10), threshold: numParam('Relative amplitude threshold.', 0, 0.4),
+      topology: enumParam('Sample connection topology.', ['grid', 'latitude', 'longitude']), shellCount: intParam('Number of threshold shells.', 1, 3),
+    }),
     rotations: rotationsSchema('Rotation planes [axis1,axis2], zero-based. Invalid planes are removed for the resulting dimension.'),
     isometric: boolParam('Use isometric projection.'),
     distance: numParam('Perspective camera distance.', 1.05, 20),
@@ -1122,6 +1144,7 @@ const workspaceConfigPatchSchema = {
   }),
   style: patchObject({
     presetId: enumParam('Apply a supported style preset first; explicit fields in the same patch override it.', STYLE_PRESETS.map((p) => p.id)),
+    polarityTheme: enumParam('Polarity palette for shapes that provide polarity metadata.', ['none', 'salcuni-bipolar-led', 'magnetic-ct-tomography', 'lab-blueprint']),
     background: patchObject({ mode: enumParam('Background mode.', ['solid', 'transparent']), color: hexSchema, opacity: numParam('Background fill opacity in solid mode.', 0, 1), cornerRadiusPercent: numParam('Background corner radius percent.', 0, 50) }),
     edge: patchObject({ color: hexSchema, opacity: numParam('Edge opacity.', 0.05, 1), width: numParam('Edge width in px.', 0.1, 24) }),
     vertices: patchObject({ show: boolParam('Show vertex markers.'), color: hexSchema, opacity: numParam('Vertex opacity.', 0.05, 1), width: numParam('Vertex marker width in px.', 0.5, 36) }),
@@ -1220,6 +1243,7 @@ export function listToolDefs(): McpToolDef[] {
       'Sets style settings. Give presetId to apply one of the 10 style presets exactly like the UI does (merges background/edge/vertices and perDim slots) AND/OR granular fields — when both are given the preset is applied first and granular values win. Vertex styling is independent from per-dimension edge styling. Colors are #RRGGBB hex. Capsule is the marker circle following a vertex.',
       props({
         presetId: enumParam('One of the 10 style preset ids.', STYLE_PRESETS.map((p) => p.id)),
+        polarityTheme: enumParam('Polarity palette for shapes with polarity metadata.', ['none', 'salcuni-bipolar-led', 'magnetic-ct-tomography', 'lab-blueprint']),
         backgroundMode: enumParam('Background fill mode.', ['solid', 'transparent']),
         backgroundColor: strParam('Background color, #RRGGBB hex (solid mode).'),
         backgroundOpacity: numParam('Background fill opacity in solid mode (0..1).', 0, 1),

@@ -53,6 +53,21 @@ export function StyleSection({
         ))}
       </div>
 
+      <label className="block space-y-1 text-[10px] text-zinc-400">
+        <span>Тема полярности</span>
+        <select
+          className="h-8 w-full rounded border border-zinc-700 bg-zinc-900 px-2 text-xs text-zinc-100"
+          value={style.polarityTheme}
+          onChange={(event) => onChange({ polarityTheme: event.target.value as StyleConfig['polarityTheme'] })}
+        >
+          <option value="none">Обычная палитра</option>
+          <option value="salcuni-bipolar-led">Salcuni · биполярный LED</option>
+          <option value="magnetic-ct-tomography">Magnetic CT · слои</option>
+          <option value="lab-blueprint">Lab blueprint</option>
+        </select>
+        <span className="block text-[9px] leading-snug text-zinc-500">Применяется к фигурам с метаданными полярности; остальные сохраняют обычную палитру.</span>
+      </label>
+
       <div className="space-y-3 rounded-md border border-zinc-800/70 bg-zinc-900/30 p-2">
         <div className="space-y-2">
           <TipSwitchRow

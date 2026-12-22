@@ -864,7 +864,7 @@ export const SHAPE_REGISTRY: ShapeDef[] = [
   { id: 'simplex', category: 'families', dimRange: [1, 10], build: (d) => simplex(d) },
   { id: 'orthoplex', category: 'families', dimRange: [1, 10], build: (d) => orthoplex(d) },
   { id: 'hypersphere', category: 'families', dimRange: [1, 10], build: (d) => hypersphere(d) },
-  { id: 'magnetic-orbital', category: 'regular', dimRange: [3, 3], build: () => buildMagneticOrbital(DEFAULT_ORBITAL_CONFIG) },
+  { id: 'magnetic-orbital', category: 'regular', dimRange: [3, 10], build: () => buildMagneticOrbital(DEFAULT_ORBITAL_CONFIG) },
   // ---- Category 2: regular polygons / platonic / polychora ----
   { id: 'polygon5', category: 'regular', dimRange: [2, 2], build: () => polygon(5) },
   { id: 'polygon6', category: 'regular', dimRange: [2, 2], build: () => polygon(6) },
@@ -997,7 +997,7 @@ export function getShape(id: string, dim: number, params: number[] = [], orbital
   const key = shapeKey(id, d, normParams, orbital);
   const hit = SHAPE_CACHE.get(key);
   if (hit) return hit;
-  const shape = id === 'magnetic-orbital' ? buildMagneticOrbital(orbital ?? DEFAULT_ORBITAL_CONFIG) : def.build(d, normParams);
+  const shape = id === 'magnetic-orbital' ? buildMagneticOrbital({ ...(orbital ?? DEFAULT_ORBITAL_CONFIG), dimension: d }) : def.build(d, normParams);
   if (SHAPE_CACHE.size >= CACHE_CAP) {
     const first = SHAPE_CACHE.keys().next().value;
     if (first !== undefined) SHAPE_CACHE.delete(first);

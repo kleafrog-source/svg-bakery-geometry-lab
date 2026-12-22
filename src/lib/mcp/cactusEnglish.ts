@@ -2,11 +2,11 @@ import type { McpToolDef } from '@/lib/mcp/tools';
 
 const descriptions: Record<string, string> = {
   get_workspace_state: 'Read the complete current workspace state, figure catalog, and style presets. Read only; do not change anything.',
-  configure_workspace: 'Preferred tool for any request changing one or more settings. Optionally start with resetToDefaults:true, then select a bakePresetId from get_workspace_state, then a style.presetId, then apply one atomic nested patch to any BakeConfig section: geometry, icon, timing, optimization, style (including targeted per-dimension slot edits), access metadata, and filename. Include only requested fields; preserve everything else. The schema gives field names and limits. It validates the complete result before applying; errors leave the workspace unchanged. Baking and gallery saving are separate actions; use them only when explicitly requested.',
+  configure_workspace: 'Preferred tool for any request changing one or more settings. Optionally start with resetToDefaults:true, then select a bakePresetId from get_workspace_state, then a style.presetId, then apply one atomic nested patch to any BakeConfig section: geometry, including Magnetic Orbital presets, harmonic or Hall-dipole family, dimension 3 to 10, sensor tilt, topology and threshold shells; icon, timing, optimization, style including polarity themes, access metadata, and filename. Include only requested fields; preserve everything else. The schema gives field names and limits. It validates the complete result before applying; errors leave the workspace unchanged. Baking and gallery saving are separate actions; use them only when explicitly requested.',
   estimate_animation_metrics: 'Estimate SVG size, render load, and configured limits without changing the workspace.',
   configure_shape: 'Set the figure shape, dimension, optional valid parameters, and optional rotation planes.',
   configure_rotation_projection: 'Set rotation planes, isometric projection, camera distance, preview zoom, and camera rotation.',
-  configure_style: 'Set line, vertex, background, and per-dimension style values or select a style preset. Vertex styling is independent from per-dimension edge colors.',
+  configure_style: 'Set line, vertex, background, per-dimension style values, and an optional Magnetic Orbital polarity theme, or select a style preset. Vertex styling is independent from per-dimension edge colors.',
   configure_animation_optimization: 'Set animation timing, keyframes, easing, speed, precision, edge level of detail, and optimization flags.',
   bake_svg: 'Bake the current workspace to SVG and return validation and bake metrics.',
   gallery_list: 'List gallery items. Read only.',
